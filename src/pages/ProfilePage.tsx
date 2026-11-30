@@ -6,6 +6,8 @@ import { logout } from '../lib/auth'
 import { apiUploadAvatar } from '../lib/api'
 import { compressImage } from '../lib/vision'
 import { overallLabel, overallScore } from '../lib/profile'
+import { loadDiagnosisHistory } from '../lib/storage'
+import { scoreDiagnosis } from '../lib/trend'
 import {
   getScoreLevel,
   CONCERN_LABEL,
@@ -34,7 +36,12 @@ export function ProfilePage({
   onAccountChanged: (name: string | null) => void | Promise<void>
 }) {
   const recordDays = Object.keys(logs).length
-  const skinScore = overallScore(profile.scores)
+  // 皮肤总得分 = 已记录天数的每日测肤得分均分；还没测过肤时回退到问卷估算。
+  const dailyScores = Object.values(loadDiagnosisHistory()).map(scoreDiagnosis)
+  const skinScore =
+    dailyScores.length > 0
+      ? Math.round(dailyScores.reduce((sum, value) => sum + value, 0) / dailyScores.length)
+      : overallScore(profile.scores)
   const [accountOpen, setAccountOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
@@ -170,7 +177,11 @@ export function ProfilePage({
           <p className="score-hero-label">{overallLabel(skinScore)}</p>
           <h2>{SKIN_TYPE_LABEL[profile.skinType]}</h2>
           <p>{SKIN_TYPE_DESC[profile.skinType]}</p>
-          <p className="score-hero-note">根据肤质问卷估算，每天的变化看「趋势」页</p>
+          <p className="score-hero-note">
+            {dailyScores.length > 0
+              ? `按已记录的 ${dailyScores.length} 天测肤平均`
+              : '还没测过肤，先显示问卷估算值'}
+          </p>
         </div>
         <RadarChart scores={profile.scores} />
         <div className="tag-row">
