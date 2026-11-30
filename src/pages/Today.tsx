@@ -13,26 +13,18 @@ import {
   loadChat,
   loadDiagnosisHistory,
   loadLLMConfig,
-  loadMentions,
   markAiGreeting,
-  removeMention,
   saveChat,
   saveLLMConfig,
-  type StoredMention,
 } from '../lib/storage'
 import { formatCN, weekdayCN } from '../lib/date'
-import { DIET_OPTIONS, FEEL_OPTIONS, MOOD_OPTIONS, SKINCARE_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
+import { SKIN_TYPE_LABEL } from '../lib/labels'
 
 const EVIDENCE_TEXT: Record<Evidence, string> = {
   共识: '皮肤科共识',
   研究: '有研究支持',
   经验: '经验规则',
 }
-
-const DIET_LABEL = new Map(DIET_OPTIONS.map((item) => [item.id, item.label]))
-const SKINCARE_LABEL = new Map(SKINCARE_OPTIONS.map((item) => [item.id, item.label]))
-const FEEL_LABEL = new Map(FEEL_OPTIONS.map((item) => [item.id, item.label]))
-const MOOD_LABEL = new Map(MOOD_OPTIONS.map((item) => [item.id, item.label]))
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -60,8 +52,6 @@ export function Today({
   const [notice, setNotice] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [quickOpen, setQuickOpen] = useState(false)
-  // 聊天里说过的原话词，展示时优先用它（说「蛋糕」就显示「蛋糕」）。
-  const [mentions, setMentions] = useState<StoredMention[]>(() => loadMentions()[log.date] ?? [])
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -69,10 +59,6 @@ export function Today({
     chat[log.date] = messages
     saveChat(chat)
   }, [messages, log.date])
-
-  useEffect(() => {
-    setMentions(loadMentions()[log.date] ?? [])
-  }, [log.date])
 
   // 配置了 API Key 时，打开当天页面主动关怀一次：让模型问候并询问心情。
   // 每天只做一次（markAiGreeting 记录日期），用户已经开始聊过就不再打扰。
@@ -123,11 +109,9 @@ export function Today({
     const merged = mergeLog(log, parseMessage(text))
     onChange(merged)
 
+    // 顺手记下用户的原话词（如「蛋糕」），趋势页会优先显示这些词。
     const found = parseMentions(text)
-    if (found.length > 0) {
-      addMentions(log.date, found)
-      setMentions(loadMentions()[log.date] ?? [])
-    }
+    if (found.length > 0) addMentions(log.date, found)
     setTyping(true)
 
     const startedAt = Date.now()
@@ -181,25 +165,6 @@ export function Today({
   // 主动提醒由本地规则算出，没有配置 API Key 也照常显示。
   const reminder = useMemo(() => buildReminder(loadDiagnosisHistory()), [log.date])
 
-  // 当天记录回显：对话里提到的吃喝、护肤、皮肤感受会自动落到这里，方便核对和回看。
-  // 点标签可以直接删掉，说错了不用再开「快速记录」。
-  // 展示优先用用户原话（提到过「蛋糕」就显示「蛋糕」），没提过的用标准标签名。
-  const wordFor = (field: StoredMention['field'], id: string, fallback: string) =>
-    mentions.find((item) => item.field === field && item.id === id)?.word ?? fallback
-
-  const removeFrom = (field: 'diet' | 'mood' | 'skincare' | 'feel', id: string) => {
-    onChange({ [field]: log[field].filter((item) => item !== id) } as Partial<DayLog>)
-    removeMention(log.date, field, id)
-    setMentions(loadMentions()[log.date] ?? [])
-  }
-  const hasRecorded =
-    log.diet.length > 0 ||
-    log.mood.length > 0 ||
-    log.skincare.length > 0 ||
-    log.feel.length > 0 ||
-    log.sleepHours > 0 ||
-    log.exercise
-
   return (
     <div className="chat-screen">
       <header className="chat-head">
@@ -248,88 +213,6 @@ export function Today({
         <div className={`today-reminder ${reminder.tone}`}>
           <p className="today-reminder-title">{reminder.title}</p>
           <p className="today-reminder-text">{reminder.text}</p>
-        </div>
-      )}
-
-      {hasRecorded && (
-        <div className="today-recorded">
-          <p className="today-recorded-head">
-            今天已记录 <span>聊天里说到的会自动打上标签，点一下可以删掉</span>
-          </p>
-          <div className="today-recorded-tags">
-            {log.diet.map((id) => (
-              <button
-                type="button"
-                className="recorded-tag"
-                key={`diet-${id}`}
-                aria-label={`删除标签 ${DIET_LABEL.get(id) ?? id}`}
-                onClick={() => removeFrom('diet', id)}
-              >
-                {wordFor('diet', id, DIET_LABEL.get(id) ?? id)}
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            {log.mood.map((id) => (
-              <button
-                type="button"
-                className="recorded-tag mood"
-                key={`mood-${id}`}
-                aria-label={`删除标签 ${MOOD_LABEL.get(id) ?? id}`}
-                onClick={() => removeFrom('mood', id)}
-              >
-                {wordFor('mood', id, MOOD_LABEL.get(id) ?? id)}
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            {log.skincare.map((id) => (
-              <button
-                type="button"
-                className="recorded-tag skincare"
-                key={`skincare-${id}`}
-                aria-label={`删除标签 ${SKINCARE_LABEL.get(id) ?? id}`}
-                onClick={() => removeFrom('skincare', id)}
-              >
-                {wordFor('skincare', id, SKINCARE_LABEL.get(id) ?? id)}
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            {log.feel.map((id) => (
-              <button
-                type="button"
-                className="recorded-tag feel"
-                key={`feel-${id}`}
-                aria-label={`删除标签 ${FEEL_LABEL.get(id) ?? id}`}
-                onClick={() => removeFrom('feel', id)}
-              >
-                {wordFor('feel', id, FEEL_LABEL.get(id) ?? id)}
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            {log.sleepHours > 0 && (
-              <button
-                type="button"
-                className="recorded-tag sleep"
-                key="sleep"
-                aria-label="删除睡眠记录"
-                onClick={() => onChange({ sleepHours: 0 })}
-              >
-                睡 {log.sleepHours}h
-                <span aria-hidden="true">×</span>
-              </button>
-            )}
-            {log.exercise && (
-              <button
-                type="button"
-                className="recorded-tag sleep"
-                key="exercise"
-                aria-label="删除运动记录"
-                onClick={() => onChange({ exercise: false, exerciseMinutes: 0 })}
-              >
-                运动
-                <span aria-hidden="true">×</span>
-              </button>
-            )}
-          </div>
         </div>
       )}
 
