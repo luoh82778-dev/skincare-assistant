@@ -1,0 +1,255 @@
+import { useRef, useState, type ChangeEvent } from 'react'
+import type { DayLog, SkinProfile } from '../types'
+import { RadarChart } from '../components/RadarChart'
+import { AccountSheet } from '../components/AccountSheet'
+import { logout } from '../lib/auth'
+import { apiUploadAvatar } from '../lib/api'
+import { compressImage } from '../lib/vision'
+import { overallLabel, overallScore } from '../lib/profile'
+import {
+  getScoreLevel,
+  CONCERN_LABEL,
+  SCORE_ROWS,
+  SKIN_TYPE_DESC,
+  SKIN_TYPE_LABEL,
+} from '../lib/labels'
+
+export function ProfilePage({
+  profile,
+  logs,
+  currentUser,
+  avatarUrl,
+  onAvatarChange,
+  onReset,
+  onClear,
+  onAccountChanged,
+}: {
+  profile: SkinProfile
+  logs: Record<string, DayLog>
+  currentUser: string | null
+  avatarUrl: string | null
+  onAvatarChange: (url: string) => void
+  onReset: () => void
+  onClear: () => void
+  onAccountChanged: (name: string | null) => void | Promise<void>
+}) {
+  const recordDays = Object.keys(logs).length
+  const skinScore = overallScore(profile.scores)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [avatarError, setAvatarError] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const handleReset = () => {
+    const ok = window.confirm('重新做问卷会覆盖当前的肤质档案，但会保留所有记录。确定继续吗？')
+    if (ok) onReset()
+  }
+
+  const handleClear = () => {
+    const ok = window.confirm('清空后所有饮食、作息和皮肤记录都会被删除，且无法恢复。确定吗？')
+    if (ok) onClear()
+  }
+
+  const handleLogout = () => {
+    const ok = window.confirm('退出后会回到本机默认档案，账号数据仍保留在服务器。确定退出吗？')
+    if (!ok) return
+    logout()
+    void onAccountChanged(null)
+  }
+
+  // 选图后：压缩到 256px 上传，成功即更新头像并刷新展示，无二次保存。
+  const handleAvatarFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setAvatarError('请选择图片文件')
+      return
+    }
+    setUploading(true)
+    setAvatarError(null)
+    try {
+      const dataUrl = await compressImage(file, 256, 0.8)
+      const url = await apiUploadAvatar(dataUrl)
+      onAvatarChange(url)
+    } catch (error) {
+      setAvatarError(error instanceof Error ? error.message : '上传失败，请重试')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="page-inner">
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">个人档案</p>
+          <h1>我的肤质</h1>
+        </div>
+      </header>
+
+      <section className="section">
+        <div className="section-head">
+          <h2>档案账号</h2>
+        </div>
+        <div className="card">
+          {currentUser ? (
+            <>
+              <div className="account-row">
+                {avatarUrl ? (
+                  <img className="account-avatar" src={avatarUrl} alt={currentUser} />
+                ) : (
+                  <span className="account-avatar" aria-hidden="true">
+                    {currentUser.slice(0, 1)}
+                  </span>
+                )}
+                <div className="account-info">
+                  <p className="account-name">{currentUser}</p>
+                  <p className="account-hint">已登录 · 数据保存在服务器</p>
+                </div>
+              </div>
+
+              <div className="avatar-upload">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={handleAvatarFile}
+                />
+                <button
+                  type="button"
+                  className="ghost-sm-btn"
+                  disabled={uploading}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  {uploading ? '上传中…' : avatarUrl ? '更换头像' : '上传头像'}
+                </button>
+                {avatarError && <p className="sheet-error">{avatarError}</p>}
+              </div>
+
+              <div className="account-actions">
+                <button
+                  type="button"
+                  className="ghost-sm-btn"
+                  onClick={() => setAccountOpen(true)}
+                >
+                  切换档案
+                </button>
+                <button type="button" className="ghost-sm-btn danger" onClick={handleLogout}>
+                  退出登录
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="disclaimer">
+                当前是本机默认档案，没有登录。登录后可以把记录和测肤结果保存到服务器，换设备也能继续用。
+              </p>
+              <div className="account-actions">
+                <button
+                  type="button"
+                  className="primary-sm-btn"
+                  onClick={() => setAccountOpen(true)}
+                >
+                  登录 / 创建档案
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      <div className="card">
+        <div className="profile-hero">
+          <p className="eyebrow">皮肤总得分</p>
+          <div className="score-hero">
+            <span className="score-hero-num">{skinScore}</span>
+            <span className="score-hero-total">/ 100</span>
+          </div>
+          <p className="score-hero-label">{overallLabel(skinScore)}</p>
+          <h2>{SKIN_TYPE_LABEL[profile.skinType]}</h2>
+          <p>{SKIN_TYPE_DESC[profile.skinType]}</p>
+          <p className="score-hero-note">根据肤质问卷估算，每天的变化看「趋势」页</p>
+        </div>
+        <RadarChart scores={profile.scores} />
+        <div className="tag-row">
+          {profile.concerns.map((concern) => (
+            <span className="pill soft" key={concern}>
+              {CONCERN_LABEL[concern]}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <section className="section">
+        <div className="section-head">
+          <h2>你的皮肤特点</h2>
+          <span>问卷估算 · 非医学检测</span>
+        </div>
+        <div className="card">
+          <div className="score-list">
+            {SCORE_ROWS.map((row) => (
+              <div className="score-row" key={row.key}>
+                <div className="score-top">
+                  <span className="score-name">{row.label}</span>
+                  <span className="score-val">
+                    <b>{getScoreLevel(row, profile.scores[row.key])}</b> · {profile.scores[row.key]} 分
+                  </span>
+                </div>
+                <div className="score-bar">
+                  <span style={{ width: `${profile.scores[row.key]}%` }} />
+                </div>
+                <p className="score-hint">{row.hint}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h2>记录与数据</h2>
+        </div>
+        <div className="card">
+          <p className="disclaimer">
+            已经记录了 {recordDays} 天。
+            {currentUser
+              ? '登录状态下数据保存在服务器，换设备登录同一账号即可同步。'
+              : '当前未登录，数据只保存在这台设备的浏览器里，登录后可同步到服务器。'}
+          </p>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h2>关于建议</h2>
+        </div>
+        <div className="card">
+          <p className="disclaimer">
+            某种皮肤只提供生活方式与成分科普建议，不构成医疗诊断，也不推荐药物。若出现持续泛红、疼痛或大面积爆痘，请及时就医。
+          </p>
+        </div>
+      </section>
+
+      <div className="settings-actions">
+        <button type="button" className="ghost-wide-btn" onClick={handleReset}>
+          重新做肤质问卷
+        </button>
+        <button type="button" className="ghost-wide-btn danger" onClick={handleClear}>
+          清空所有记录
+        </button>
+      </div>
+
+      <AccountSheet
+        open={accountOpen}
+        currentUser={currentUser}
+        onClose={() => setAccountOpen(false)}
+        onChanged={(next) => {
+          setAccountOpen(false)
+          return onAccountChanged(next)
+        }}
+      />
+    </div>
+  )
+}
