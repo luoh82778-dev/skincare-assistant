@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BottomNav, type Tab } from './components/BottomNav'
+import { AuthGate } from './pages/AuthGate'
 import { Onboarding } from './pages/Onboarding'
 import { ProfilePage } from './pages/ProfilePage'
 import { SkinCheck } from './pages/SkinCheck'
@@ -82,7 +83,7 @@ export default function App() {
   }, [logs, booting])
 
   // 登录 / 退出后重新读取该档案自己的档案与记录（已登录先拉云端）。
-  const reloadForAccount = async (name: string | null) => {
+  const reloadForAccount = async (name: string | null, landing: Tab = 'profile') => {
     skipSave.current = true
     if (name) {
       const me = await apiMe()
@@ -95,7 +96,7 @@ export default function App() {
     }
     setProfile(loadProfile())
     setLogs(loadLogs())
-    setTab('profile')
+    setTab(landing)
   }
 
   if (booting) {
@@ -105,6 +106,11 @@ export default function App() {
         <p>小肤正在准备…</p>
       </div>
     )
+  }
+
+  // 未登录：先展示注册 / 登录页。
+  if (!currentUser) {
+    return <AuthGate onAuthed={(name) => reloadForAccount(name, 'today')} />
   }
 
   if (!profile) {
