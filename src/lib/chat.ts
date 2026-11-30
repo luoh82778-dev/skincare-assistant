@@ -112,6 +112,32 @@ export function parseMessage(text: string): Partial<DayLog> {
   return parsed
 }
 
+// 记录用户原话里的词（说「蛋糕」就留「蛋糕」，而不是归类的「甜食」），
+// 只用于展示；归因仍然按 id 走，保证逻辑不受影响。
+export interface Mention {
+  field: 'diet' | 'mood' | 'skincare' | 'feel'
+  id: string
+  word: string
+}
+
+export function parseMentions(text: string): Mention[] {
+  const lower = text.toLowerCase()
+  const out: Mention[] = []
+
+  const collect = (field: Mention['field'], table: [string, string[]][], source: string) => {
+    for (const [id, words] of table) {
+      const hit = words.find((word) => mentions(source, word))
+      if (hit) out.push({ field, id, word: hit })
+    }
+  }
+
+  collect('diet', DIET_WORDS, text)
+  collect('mood', MOOD_WORDS, lower)
+  collect('skincare', SKINCARE_WORDS, lower)
+  collect('feel', FEEL_WORDS, text)
+  return out
+}
+
 export function mergeLog(log: DayLog, parsed: Partial<DayLog>): DayLog {
   return {
     ...log,

@@ -11,6 +11,10 @@ const CHAT_KEY = 'chat.v1'
 const LLM_KEY = 'llm.v1'
 const LLM_SESSION_KEY = 'llm.session.v1'
 const DIAGNOSIS_KEY = 'diagnosis.v1'
+// 聊天里提到的原话词（如「蛋糕」「心情不好」），只用于展示，不同步云端。
+const MENTIONS_KEY = 'mentions.v1'
+// 记录哪些日期已经用大模型生成过主动问候，一天只生成一次，避免重复请求。
+const AI_GREETING_KEY = 'greeting.ai.v1'
 
 const CURRENT_USER_KEY = 'fuji.auth.current.v1'
 
@@ -129,6 +133,64 @@ export function loadLogs(): Record<string, DayLog> {
 export function saveLogs(logs: Record<string, DayLog>): void {
   localStorage.setItem(scoped(LOGS_KEY), JSON.stringify(logs))
   schedulePush('logs', logs)
+}
+
+export interface StoredMention {
+  field: 'diet' | 'mood' | 'skincare' | 'feel'
+  id: string
+  word: string
+}
+
+export function loadMentions(): Record<string, StoredMention[]> {
+  try {
+    const raw = localStorage.getItem(scoped(MENTIONS_KEY))
+    return raw ? (JSON.parse(raw) as Record<string, StoredMention[]>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeMentions(all: Record<string, StoredMention[]>): void {
+  localStorage.setItem(scoped(MENTIONS_KEY), JSON.stringify(all))
+}
+
+// 同一条记录里同一个 id 只保留第一次说到的词，避免「甜」和「蛋糕」重复。
+export function addMentions(date: string, list: StoredMention[]): void {
+  const all = loadMentions()
+  const existing = all[date] ?? []
+  const merged = [...existing]
+  for (const item of list) {
+    if (!merged.some((old) => old.field === item.field && old.id === item.id)) {
+      merged.push(item)
+    }
+  }
+  all[date] = merged
+  writeMentions(all)
+}
+
+export function removeMention(date: string, field: string, id: string): void {
+  const all = loadMentions()
+  const existing = all[date]
+  if (!existing) return
+  all[date] = existing.filter((item) => !(item.field === field && item.id === id))
+  writeMentions(all)
+}
+
+export function hasAiGreeting(date: string): boolean {
+  try {
+    const raw = localStorage.getItem(scoped(AI_GREETING_KEY))
+    return raw === date
+  } catch {
+    return false
+  }
+}
+
+export function markAiGreeting(date: string): void {
+  try {
+    localStorage.setItem(scoped(AI_GREETING_KEY), date)
+  } catch {
+    // 存储不可用时忽略即可，最多是下次多请求一次。
+  }
 }
 
 export function loadChat(): Record<string, ChatMessage[]> {

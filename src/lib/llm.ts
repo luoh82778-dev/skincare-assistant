@@ -121,3 +121,26 @@ export async function testLLM(config: LLMConfig): Promise<boolean> {
   const text = await postChat([{ role: 'user', content: '只回复：连接正常' }], config, 12000)
   return Boolean(text)
 }
+
+// 打开应用时的主动关怀：让模型用一句话打招呼，并主动问一下心情和吃喝。
+// 只在配置了 Key、且当天还没聊过时调用一次，避免反复消耗 token。
+export async function askGreeting(params: {
+  profile: SkinProfile
+  config: LLMConfig
+}): Promise<string | null> {
+  const skin = SKIN_TYPE_LABEL[params.profile.skinType]
+  const system = `你是「小肤」，用户的护肤生活小助手。用户刚打开应用，你要主动打一声招呼。
+要求：
+1. 一句话，不超过 60 字，中文口语，像朋友聊天。
+2. 结合用户是${skin}，主动关心一下他今天的心情，再顺带问一句吃了什么。
+3. 只输出这一句话，不要 Markdown、不要项目符号、不要换行、不要给建议清单。`
+
+  return postChat(
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: '我开始用今天的小肤了。' },
+    ],
+    params.config,
+    12000,
+  )
+}

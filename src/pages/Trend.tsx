@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { formatCN, keyToDate, lastNDays, shortWeekday, todayKey } from '../lib/date'
-import { loadDiagnosisHistory, loadLogs, removeDiagnosisForDate } from '../lib/storage'
+import { loadDiagnosisHistory, loadLogs, loadMentions, removeDiagnosisForDate } from '../lib/storage'
 import { buildAttribution } from '../lib/insight'
 import { DIET_OPTIONS, MOOD_OPTIONS } from '../lib/labels'
 import { compareScore, diffIssues, scoreDiagnosis, scoreLabel, TREND_TEXT } from '../lib/trend'
@@ -38,6 +38,7 @@ export function Trend({
 
   const dietLabel = new Map(DIET_OPTIONS.map((item) => [item.id, item.label]))
   const moodLabel = new Map(MOOD_OPTIONS.map((item) => [item.id, item.label]))
+  const mentions = loadMentions()
 
   // 删除某天的测肤、饮食和睡眠记录，避免误测或测试数据一直留在曲线里。
   const handleDelete = (key: string) => {
@@ -219,8 +220,16 @@ export function Trend({
             .reverse()
             .map((item) => {
               const log = logs[item.key]
-              const diet = log ? log.diet.map((id) => dietLabel.get(id) ?? id) : []
-              const mood = log ? (log.mood ?? []).map((id) => moodLabel.get(id) ?? id) : []
+              // 聊天里说过的词优先展示（「蛋糕」），自己勾选的用标准名（「清淡」）。
+              const spoken = mentions[item.key] ?? []
+              const wordOf = (field: string, id: string, fallback: string) =>
+                spoken.find((entry) => entry.field === field && entry.id === id)?.word ?? fallback
+              const diet = log
+                ? log.diet.map((id) => wordOf('diet', id, dietLabel.get(id) ?? id))
+                : []
+              const mood = log
+                ? (log.mood ?? []).map((id) => wordOf('mood', id, moodLabel.get(id) ?? id))
+                : []
               const sleep = log && log.sleepHours > 0 ? log.sleepHours : null
               const hasMeta = diet.length > 0 || mood.length > 0 || sleep !== null
               return (

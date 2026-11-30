@@ -1,18 +1,24 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { ChatMessage, DayLog, Evidence, LLMConfig, SceneId, SkinProfile } from '../types'
-import { composeReply, greetingMessage, mergeLog, parseMessage } from '../lib/chat'
-import { askLLM, hasLLMConfig } from '../lib/llm'
+import { composeReply, greetingMessage, mergeLog, parseMessage, parseMentions } from '../lib/chat'
+import { askGreeting, askLLM, hasLLMConfig } from '../lib/llm'
 import { AISettings } from '../components/AISettings'
 import { QuickLog } from '../components/QuickLog'
 import { SCENARIOS, type Scenario } from '../data/scenarios'
 import { buildReminder } from '../lib/insight'
 import {
+  addMentions,
   clearLLMConfig,
+  hasAiGreeting,
   loadChat,
   loadDiagnosisHistory,
   loadLLMConfig,
+  loadMentions,
+  markAiGreeting,
+  removeMention,
   saveChat,
   saveLLMConfig,
+  type StoredMention,
 } from '../lib/storage'
 import { formatCN, weekdayCN } from '../lib/date'
 import { DIET_OPTIONS, FEEL_OPTIONS, MOOD_OPTIONS, SKINCARE_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
@@ -54,6 +60,8 @@ export function Today({
   const [notice, setNotice] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [quickOpen, setQuickOpen] = useState(false)
+  // 聊天里说过的原话词，展示时优先用它（说「蛋糕」就显示「蛋糕」）。
+  const [mentions, setMentions] = useState<StoredMention[]>(() => loadMentions()[log.date] ?? [])
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -61,6 +69,30 @@ export function Today({
     chat[log.date] = messages
     saveChat(chat)
   }, [messages, log.date])
+
+  useEffect(() => {
+    setMentions(loadMentions()[log.date] ?? [])
+  }, [log.date])
+
+  // 配置了 API Key 时，打开当天页面主动关怀一次：让模型问候并询问心情。
+  // 每天只做一次（markAiGreeting 记录日期），用户已经开始聊过就不再打扰。
+  const greetedRef = useRef(false)
+  useEffect(() => {
+    if (!hasLLMConfig(config) || greetedRef.current) return
+    if (hasAiGreeting(log.date)) return
+    if (messages.some((message) => message.role === 'user')) return
+    greetedRef.current = true
+    void (async () => {
+      const text = await askGreeting({ profile, config })
+      if (!text) return
+      markAiGreeting(log.date)
+      setMessages((previous) =>
+        previous.map((message) =>
+          message.id === 'greeting' ? { ...message, text } : message,
+        ),
+      )
+    })()
+  }, [config, log.date, messages, profile])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
@@ -90,6 +122,12 @@ export function Today({
 
     const merged = mergeLog(log, parseMessage(text))
     onChange(merged)
+
+    const found = parseMentions(text)
+    if (found.length > 0) {
+      addMentions(log.date, found)
+      setMentions(loadMentions()[log.date] ?? [])
+    }
     setTyping(true)
 
     const startedAt = Date.now()
@@ -145,8 +183,14 @@ export function Today({
 
   // 当天记录回显：对话里提到的吃喝、护肤、皮肤感受会自动落到这里，方便核对和回看。
   // 点标签可以直接删掉，说错了不用再开「快速记录」。
+  // 展示优先用用户原话（提到过「蛋糕」就显示「蛋糕」），没提过的用标准标签名。
+  const wordFor = (field: StoredMention['field'], id: string, fallback: string) =>
+    mentions.find((item) => item.field === field && item.id === id)?.word ?? fallback
+
   const removeFrom = (field: 'diet' | 'mood' | 'skincare' | 'feel', id: string) => {
     onChange({ [field]: log[field].filter((item) => item !== id) } as Partial<DayLog>)
+    removeMention(log.date, field, id)
+    setMentions(loadMentions()[log.date] ?? [])
   }
   const hasRecorded =
     log.diet.length > 0 ||
@@ -221,7 +265,7 @@ export function Today({
                 aria-label={`删除标签 ${DIET_LABEL.get(id) ?? id}`}
                 onClick={() => removeFrom('diet', id)}
               >
-                {DIET_LABEL.get(id) ?? id}
+                {wordFor('diet', id, DIET_LABEL.get(id) ?? id)}
                 <span aria-hidden="true">×</span>
               </button>
             ))}
@@ -233,7 +277,7 @@ export function Today({
                 aria-label={`删除标签 ${MOOD_LABEL.get(id) ?? id}`}
                 onClick={() => removeFrom('mood', id)}
               >
-                {MOOD_LABEL.get(id) ?? id}
+                {wordFor('mood', id, MOOD_LABEL.get(id) ?? id)}
                 <span aria-hidden="true">×</span>
               </button>
             ))}
@@ -245,7 +289,7 @@ export function Today({
                 aria-label={`删除标签 ${SKINCARE_LABEL.get(id) ?? id}`}
                 onClick={() => removeFrom('skincare', id)}
               >
-                {SKINCARE_LABEL.get(id) ?? id}
+                {wordFor('skincare', id, SKINCARE_LABEL.get(id) ?? id)}
                 <span aria-hidden="true">×</span>
               </button>
             ))}
@@ -257,7 +301,7 @@ export function Today({
                 aria-label={`删除标签 ${FEEL_LABEL.get(id) ?? id}`}
                 onClick={() => removeFrom('feel', id)}
               >
-                {FEEL_LABEL.get(id) ?? id}
+                {wordFor('feel', id, FEEL_LABEL.get(id) ?? id)}
                 <span aria-hidden="true">×</span>
               </button>
             ))}
@@ -269,7 +313,7 @@ export function Today({
                 aria-label="删除睡眠记录"
                 onClick={() => onChange({ sleepHours: 0 })}
               >
-                睡 {log.sleepHours} 小时
+                睡 {log.sleepHours}h
                 <span aria-hidden="true">×</span>
               </button>
             )}
