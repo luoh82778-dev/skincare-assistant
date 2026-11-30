@@ -113,7 +113,14 @@ export function clearProfile(): void {
 export function loadLogs(): Record<string, DayLog> {
   try {
     const raw = localStorage.getItem(scoped(LOGS_KEY))
-    return raw ? (JSON.parse(raw) as Record<string, DayLog>) : {}
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, DayLog>
+    // 兼容早期没有心情字段的记录，避免旧数据读出来是 undefined。
+    const logs: Record<string, DayLog> = {}
+    for (const [key, log] of Object.entries(parsed)) {
+      logs[key] = { ...log, mood: log.mood ?? [] }
+    }
+    return logs
   } catch {
     return {}
   }

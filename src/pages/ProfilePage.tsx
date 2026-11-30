@@ -3,10 +3,10 @@ import type { DayLog, SkinProfile } from '../types'
 import { RadarChart } from '../components/RadarChart'
 import { AccountSheet } from '../components/AccountSheet'
 import { logout } from '../lib/auth'
-import { apiUploadAvatar } from '../lib/api'
+import { apiDeleteAccount, apiUploadAvatar } from '../lib/api'
 import { compressImage } from '../lib/vision'
 import { overallLabel, overallScore } from '../lib/profile'
-import { loadDiagnosisHistory } from '../lib/storage'
+import { loadDiagnosisHistory, purgeUserData } from '../lib/storage'
 import { scoreDiagnosis } from '../lib/trend'
 import {
   getScoreLevel,
@@ -25,6 +25,7 @@ export function ProfilePage({
   onReset,
   onClear,
   onAccountChanged,
+  onAccountDeleted,
 }: {
   profile: SkinProfile
   logs: Record<string, DayLog>
@@ -34,6 +35,7 @@ export function ProfilePage({
   onReset: () => void
   onClear: () => void
   onAccountChanged: (name: string | null) => void | Promise<void>
+  onAccountDeleted: () => void
 }) {
   const recordDays = Object.keys(logs).length
   // 皮肤总得分 = 已记录天数的每日测肤得分均分；还没测过肤时回退到问卷估算。
@@ -45,6 +47,7 @@ export function ProfilePage({
   const [accountOpen, setAccountOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const handleReset = () => {
@@ -62,6 +65,31 @@ export function ProfilePage({
     if (!ok) return
     logout()
     void onAccountChanged(null)
+  }
+
+  // 注销账号：二次确认 + 密码校验，成功后删除云端与本地数据并回到登录页。
+  const handleDeleteAccount = async () => {
+    if (!currentUser) return
+    const ok = window.confirm('注销账号会永久删除你的档案、所有记录和测肤数据，且无法恢复。确定继续吗？')
+    if (!ok) return
+    const password = window.prompt('请输入密码确认注销：')
+    if (password === null) return
+    if (!password) {
+      setAvatarError('请输入密码后再注销')
+      return
+    }
+    setDeleting(true)
+    setAvatarError(null)
+    try {
+      await apiDeleteAccount(password)
+      purgeUserData(currentUser)
+      logout()
+      onAccountDeleted()
+    } catch (error) {
+      setAvatarError(error instanceof Error ? error.message : '注销失败，稍后再试')
+    } finally {
+      setDeleting(false)
+    }
   }
 
   // 选图后：压缩到 256px 上传，成功即更新头像并刷新展示，无二次保存。
@@ -250,6 +278,16 @@ export function ProfilePage({
         <button type="button" className="ghost-wide-btn danger" onClick={handleClear}>
           清空所有记录
         </button>
+        {currentUser && (
+          <button
+            type="button"
+            className="ghost-wide-btn danger"
+            disabled={deleting}
+            onClick={() => void handleDeleteAccount()}
+          >
+            {deleting ? '注销中…' : '注销账号'}
+          </button>
+        )}
       </div>
 
       <AccountSheet

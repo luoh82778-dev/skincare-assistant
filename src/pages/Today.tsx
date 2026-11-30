@@ -15,13 +15,18 @@ import {
   saveLLMConfig,
 } from '../lib/storage'
 import { formatCN, weekdayCN } from '../lib/date'
-import { SKIN_TYPE_LABEL } from '../lib/labels'
+import { DIET_OPTIONS, FEEL_OPTIONS, MOOD_OPTIONS, SKINCARE_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
 
 const EVIDENCE_TEXT: Record<Evidence, string> = {
   共识: '皮肤科共识',
   研究: '有研究支持',
   经验: '经验规则',
 }
+
+const DIET_LABEL = new Map(DIET_OPTIONS.map((item) => [item.id, item.label]))
+const SKINCARE_LABEL = new Map(SKINCARE_OPTIONS.map((item) => [item.id, item.label]))
+const FEEL_LABEL = new Map(FEEL_OPTIONS.map((item) => [item.id, item.label]))
+const MOOD_LABEL = new Map(MOOD_OPTIONS.map((item) => [item.id, item.label]))
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -138,6 +143,19 @@ export function Today({
   // 主动提醒由本地规则算出，没有配置 API Key 也照常显示。
   const reminder = useMemo(() => buildReminder(loadDiagnosisHistory()), [log.date])
 
+  // 当天记录回显：对话里提到的吃喝、护肤、皮肤感受会自动落到这里，方便核对和回看。
+  // 点标签可以直接删掉，说错了不用再开「快速记录」。
+  const removeFrom = (field: 'diet' | 'mood' | 'skincare' | 'feel', id: string) => {
+    onChange({ [field]: log[field].filter((item) => item !== id) } as Partial<DayLog>)
+  }
+  const hasRecorded =
+    log.diet.length > 0 ||
+    log.mood.length > 0 ||
+    log.skincare.length > 0 ||
+    log.feel.length > 0 ||
+    log.sleepHours > 0 ||
+    log.exercise
+
   return (
     <div className="chat-screen">
       <header className="chat-head">
@@ -186,6 +204,88 @@ export function Today({
         <div className={`today-reminder ${reminder.tone}`}>
           <p className="today-reminder-title">{reminder.title}</p>
           <p className="today-reminder-text">{reminder.text}</p>
+        </div>
+      )}
+
+      {hasRecorded && (
+        <div className="today-recorded">
+          <p className="today-recorded-head">
+            今天已记录 <span>聊天里说到的会自动打上标签，点一下可以删掉</span>
+          </p>
+          <div className="today-recorded-tags">
+            {log.diet.map((id) => (
+              <button
+                type="button"
+                className="recorded-tag"
+                key={`diet-${id}`}
+                aria-label={`删除标签 ${DIET_LABEL.get(id) ?? id}`}
+                onClick={() => removeFrom('diet', id)}
+              >
+                {DIET_LABEL.get(id) ?? id}
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            {log.mood.map((id) => (
+              <button
+                type="button"
+                className="recorded-tag mood"
+                key={`mood-${id}`}
+                aria-label={`删除标签 ${MOOD_LABEL.get(id) ?? id}`}
+                onClick={() => removeFrom('mood', id)}
+              >
+                {MOOD_LABEL.get(id) ?? id}
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            {log.skincare.map((id) => (
+              <button
+                type="button"
+                className="recorded-tag skincare"
+                key={`skincare-${id}`}
+                aria-label={`删除标签 ${SKINCARE_LABEL.get(id) ?? id}`}
+                onClick={() => removeFrom('skincare', id)}
+              >
+                {SKINCARE_LABEL.get(id) ?? id}
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            {log.feel.map((id) => (
+              <button
+                type="button"
+                className="recorded-tag feel"
+                key={`feel-${id}`}
+                aria-label={`删除标签 ${FEEL_LABEL.get(id) ?? id}`}
+                onClick={() => removeFrom('feel', id)}
+              >
+                {FEEL_LABEL.get(id) ?? id}
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            {log.sleepHours > 0 && (
+              <button
+                type="button"
+                className="recorded-tag sleep"
+                key="sleep"
+                aria-label="删除睡眠记录"
+                onClick={() => onChange({ sleepHours: 0 })}
+              >
+                睡 {log.sleepHours} 小时
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
+            {log.exercise && (
+              <button
+                type="button"
+                className="recorded-tag sleep"
+                key="exercise"
+                aria-label="删除运动记录"
+                onClick={() => onChange({ exercise: false, exerciseMinutes: 0 })}
+              >
+                运动
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 

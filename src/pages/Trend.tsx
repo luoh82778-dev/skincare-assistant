@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { formatCN, keyToDate, lastNDays, shortWeekday, todayKey } from '../lib/date'
 import { loadDiagnosisHistory, loadLogs, removeDiagnosisForDate } from '../lib/storage'
-import { DIET_OPTIONS } from '../lib/labels'
+import { buildAttribution } from '../lib/insight'
+import { DIET_OPTIONS, MOOD_OPTIONS } from '../lib/labels'
 import { compareScore, diffIssues, scoreDiagnosis, scoreLabel, TREND_TEXT } from '../lib/trend'
 
 const W = 320
@@ -18,6 +19,7 @@ export function Trend({
 }) {
   const [history, setHistory] = useState(() => loadDiagnosisHistory())
   const [logs, setLogs] = useState(() => loadLogs())
+  const insight = useMemo(() => buildAttribution(history, logs), [history, logs])
   const days = lastNDays(7)
   const today = todayKey()
 
@@ -35,6 +37,7 @@ export function Trend({
   })
 
   const dietLabel = new Map(DIET_OPTIONS.map((item) => [item.id, item.label]))
+  const moodLabel = new Map(MOOD_OPTIONS.map((item) => [item.id, item.label]))
 
   // 删除某天的测肤、饮食和睡眠记录，避免误测或测试数据一直留在曲线里。
   const handleDelete = (key: string) => {
@@ -136,6 +139,37 @@ export function Trend({
 
       <section className="section">
         <div className="section-head">
+          <h2>哪些习惯在影响皮肤</h2>
+          <span>每天记一记就能看出来</span>
+        </div>
+        {insight.items.length > 0 ? (
+          <div className="card insight-list">
+            {insight.items.map((item) => (
+              <div className="insight-row" key={item.id}>
+                <span className={`insight-tag ${item.avgDelta < 0 ? 'bad' : 'good'}`}>
+                  {item.label}
+                </span>
+                <p className="insight-text">
+                  {item.avgDelta < 0 ? '第二天平均低' : '第二天平均高'} {Math.abs(item.avgDelta)} 分
+                </p>
+                <span className="insight-meta">{item.samples} 次</span>
+              </div>
+            ))}
+            <p className="insight-note">
+              只统计「当天有记录、第二天也测了肤」的连续两天，记录越多越准，不构成医学结论。
+            </p>
+          </div>
+        ) : (
+          <div className="card">
+            <p className="disclaimer">
+              每天在「今天」页记一下吃喝作息，第二天再测个肤，这里就会直观显示是哪些习惯让你的皮肤变好或变差。
+            </p>
+          </div>
+        )}
+      </section>
+
+      <section className="section">
+        <div className="section-head">
           <h2>状态曲线</h2>
           <span>越高越好</span>
         </div>
@@ -186,8 +220,9 @@ export function Trend({
             .map((item) => {
               const log = logs[item.key]
               const diet = log ? log.diet.map((id) => dietLabel.get(id) ?? id) : []
+              const mood = log ? (log.mood ?? []).map((id) => moodLabel.get(id) ?? id) : []
               const sleep = log && log.sleepHours > 0 ? log.sleepHours : null
-              const hasMeta = diet.length > 0 || sleep !== null
+              const hasMeta = diet.length > 0 || mood.length > 0 || sleep !== null
               return (
                 <div
                   className={`trend-day-row${item.score === null ? ' empty' : ''}`}
@@ -234,6 +269,11 @@ export function Trend({
                     <div className="trend-day-meta">
                       {diet.map((label) => (
                         <span className="trend-day-chip" key={label}>
+                          {label}
+                        </span>
+                      ))}
+                      {mood.map((label) => (
+                        <span className="trend-day-chip mood" key={label}>
                           {label}
                         </span>
                       ))}

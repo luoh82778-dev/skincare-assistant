@@ -21,6 +21,7 @@ export function buildDemoLogs(): Record<string, DayLog> {
   const templates: Omit<DayLog, 'date'>[] = [
     {
       diet: ['light', 'veggie'],
+      mood: ['happy'],
       sleepHours: 7,
       exercise: true,
       exerciseMinutes: 40,
@@ -30,6 +31,7 @@ export function buildDemoLogs(): Record<string, DayLog> {
     },
     {
       diet: ['bbq', 'alcohol'],
+      mood: ['stressed'],
       sleepHours: 6.5,
       exercise: false,
       exerciseMinutes: 0,
@@ -39,6 +41,7 @@ export function buildDemoLogs(): Record<string, DayLog> {
     },
     {
       diet: ['milktea', 'sweet'],
+      mood: ['low'],
       sleepHours: 6,
       exercise: false,
       exerciseMinutes: 0,
@@ -48,6 +51,7 @@ export function buildDemoLogs(): Record<string, DayLog> {
     },
     {
       diet: ['hotpot', 'spicy'],
+      mood: ['stressed', 'low'],
       sleepHours: 6,
       exercise: false,
       exerciseMinutes: 0,

@@ -36,6 +36,16 @@ const BEHAVIORS: { id: string; label: string; test: (log: DayLog) => boolean }[]
     label: '睡不足 6.5 小时',
     test: (log) => log.sleepHours > 0 && log.sleepHours < 6.5,
   },
+  {
+    id: 'mood-low',
+    label: '心情低落',
+    test: (log) => log.mood.includes('low'),
+  },
+  {
+    id: 'mood-stress',
+    label: '压力大 / 焦虑',
+    test: (log) => log.mood.includes('stressed') || log.mood.includes('anxious'),
+  },
   { id: 'exercise', label: '有运动', test: (log) => log.exercise || log.exerciseMinutes > 0 },
 ]
 

@@ -37,6 +37,16 @@ const FEEL_WORDS: [string, string[]][] = [
 
 const EXERCISE_WORDS = ['运动', '跑步', '健身', '打球', '游泳', '瑜伽', '出汗', '撸铁']
 
+// 心情/情绪关键词，识别后同样写入当天记录，供趋势页做诱因归因。
+const MOOD_WORDS: [string, string[]][] = [
+  ['low', ['心情不好', '心情差', '难过', '低落', '郁闷', 'emo', '不开心', '想哭']],
+  ['stressed', ['压力大', '压力', 'ddl', 'deadline', '加班', '考试', '赶作业']],
+  ['anxious', ['焦虑', '紧张', '心慌', '担心']],
+  ['irritable', ['烦躁', '好烦', '生气', '火大', '暴躁']],
+  ['happy', ['开心', '高兴', '心情好', '愉快', '很快乐']],
+  ['calm', ['平静', '放松', '很稳', '没那么累']],
+]
+
 function mentions(text: string, word: string): boolean {
   const index = text.indexOf(word)
   if (index < 0) return false
@@ -89,6 +99,11 @@ export function parseMessage(text: string): Partial<DayLog> {
   )
   if (feel.length) parsed.feel = feel
 
+  const mood = MOOD_WORDS.filter(([, words]) => words.some((word) => mentions(lower, word))).map(
+    ([id]) => id,
+  )
+  if (mood.length) parsed.mood = mood
+
   if (EXERCISE_WORDS.some((word) => mentions(text, word))) parsed.exercise = true
 
   const sleepHours = parseSleep(text)
@@ -101,6 +116,7 @@ export function mergeLog(log: DayLog, parsed: Partial<DayLog>): DayLog {
   return {
     ...log,
     diet: parsed.diet ? Array.from(new Set([...log.diet, ...parsed.diet])) : log.diet,
+    mood: parsed.mood ? Array.from(new Set([...log.mood, ...parsed.mood])) : log.mood,
     skincare: parsed.skincare
       ? Array.from(new Set([...log.skincare, ...parsed.skincare]))
       : log.skincare,

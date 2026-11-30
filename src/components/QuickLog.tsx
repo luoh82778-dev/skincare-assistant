@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DayLog } from '../types'
-import { DIET_GROUPS } from '../lib/labels'
+import { DIET_GROUPS, MOOD_OPTIONS } from '../lib/labels'
 
 const SLEEP_PRESETS = [5, 6, 7, 8]
 
@@ -17,17 +17,23 @@ export function QuickLog({
 }) {
   const [sleep, setSleep] = useState(7)
   const [diet, setDiet] = useState<string[]>([])
+  const [mood, setMood] = useState<string[]>([])
 
   useEffect(() => {
     if (!open) return
     setSleep(log.sleepHours > 0 ? log.sleepHours : 7)
     setDiet(log.diet)
+    setMood(log.mood ?? [])
   }, [open, log])
 
   if (!open) return null
 
   const toggleDiet = (id: string) => {
     setDiet((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  const toggleMood = (id: string) => {
+    setMood((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
   }
 
   return (
@@ -66,6 +72,20 @@ export function QuickLog({
           </div>
         ))}
 
+        <p className="quicklog-label">今天心情怎么样</p>
+        <div className="chips">
+          {MOOD_OPTIONS.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              className={`chip${mood.includes(item.id) ? ' active' : ''}`}
+              onClick={() => toggleMood(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
         <p className="quicklog-label">睡了多久</p>
         <div className="chips">
           {SLEEP_PRESETS.map((hour) => (
@@ -99,7 +119,9 @@ export function QuickLog({
           <button
             type="button"
             className="primary-sm-btn"
-            onClick={() => onSave({ sleepHours: Math.max(0, Math.min(14, sleep || 0)), diet })}
+            onClick={() =>
+              onSave({ sleepHours: Math.max(0, Math.min(14, sleep || 0)), diet, mood })
+            }
           >
             保存
           </button>

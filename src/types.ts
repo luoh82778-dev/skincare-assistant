@@ -22,6 +22,8 @@ export interface SkinProfile {
 export interface DayLog {
   date: string
   diet: string[]
+  // 情绪也会影响皮肤（压力、低落容易泛红爆痘），单独记一栏用于归因。
+  mood: string[]
   sleepHours: number
   exercise: boolean
   exerciseMinutes: number

@@ -123,6 +123,15 @@ export const DIET_GROUPS = [
 // 平铺版：供各处做 id → label 映射（趋势、文案生成等）。
 export const DIET_OPTIONS = DIET_GROUPS.flatMap((group) => group.items)
 
+export const MOOD_OPTIONS = [
+  { id: 'happy', label: '心情不错' },
+  { id: 'calm', label: '挺平静' },
+  { id: 'low', label: '心情低落' },
+  { id: 'stressed', label: '压力大' },
+  { id: 'anxious', label: '焦虑' },
+  { id: 'irritable', label: '烦躁' },
+]
+
 export const FEEL_OPTIONS = [
   { id: 'oily', label: '出油' },
   { id: 'tight', label: '紧绷' },

@@ -25,6 +25,7 @@ function emptyLog(date: string): DayLog {
   return {
     date,
     diet: [],
+    mood: [],
     sleepHours: 0,
     exercise: false,
     exerciseMinutes: 0,
@@ -181,6 +182,14 @@ export default function App() {
               setTab('today')
             }}
             onAccountChanged={reloadForAccount}
+            onAccountDeleted={() => {
+              skipSave.current = true
+              setCurrentUserState(null)
+              setAvatarUrl(null)
+              setProfile(null)
+              setLogs({})
+              setTab('today')
+            }}
           />
         )}
       </main>

@@ -18,6 +18,7 @@ export function AccountSheet({
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -26,6 +27,7 @@ export function AccountSheet({
     setName('')
     setPassword('')
     setError(null)
+    setInfo(null)
     setBusy(false)
   }, [open])
 
@@ -36,8 +38,11 @@ export function AccountSheet({
     if (busy) return
     setBusy(true)
     setError(null)
-    const message =
-      mode === 'login' ? await login(name, password) : await register(name, password)
+    setInfo(null)
+    const result = mode === 'login' ? await login(name, password) : await register(name, password)
+    let message: string | null = null
+    if (typeof result === 'string') message = result
+    else if (result && 'error' in result) message = result.error
     if (message) {
       setBusy(false)
       setError(message)
@@ -45,6 +50,9 @@ export function AccountSheet({
     }
     setPassword('')
     await onChanged(name.trim())
+    if (result && typeof result === 'object' && 'recoveryCode' in result) {
+      setInfo(`注册成功！你的恢复码是 ${result.recoveryCode}，忘记密码时用它找回，请一定记下来。`)
+    }
     setBusy(false)
   }
 
@@ -116,6 +124,7 @@ export function AccountSheet({
             />
           </label>
 
+          {info && <p className="sheet-ok">{info}</p>}
           {error && <p className="sheet-error">{error}</p>}
 
           <div className="sheet-actions">

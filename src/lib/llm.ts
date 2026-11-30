@@ -4,6 +4,7 @@ import {
   CONCERN_LABEL,
   DIET_OPTIONS,
   FEEL_OPTIONS,
+  MOOD_OPTIONS,
   SCORE_ROWS,
   SENSITIVITY_LABEL,
   SKINCARE_OPTIONS,
@@ -23,6 +24,7 @@ const SYSTEM_PROMPT = `你是「小肤」，一个陪大学生记录皮肤状态
 const dietLabel = new Map(DIET_OPTIONS.map((item) => [item.id, item.label]))
 const skincareLabel = new Map(SKINCARE_OPTIONS.map((item) => [item.id, item.label]))
 const feelLabel = new Map(FEEL_OPTIONS.map((item) => [item.id, item.label]))
+const moodLabel = new Map(MOOD_OPTIONS.map((item) => [item.id, item.label]))
 
 function labels(list: string[], map: Map<string, string>): string {
   return list.length > 0 ? list.map((id) => map.get(id) ?? id).join('、') : '未提到'
@@ -41,7 +43,7 @@ function buildContext(profile: SkinProfile, log: DayLog): string {
 
   return `【肤质档案】${SKIN_TYPE_LABEL[profile.skinType]}，${SENSITIVITY_LABEL[profile.sensitivity]}；主要关注：${concerns}
 【皮肤参数】${scores}
-【今天的记录】饮食：${labels(log.diet, dietLabel)}；睡眠：${sleep}；运动：${exercise}；护肤：${labels(log.skincare, skincareLabel)}；皮肤感受：${labels(log.feel, feelLabel)}
+【今天的记录】饮食：${labels(log.diet, dietLabel)}；心情：${labels(log.mood ?? [], moodLabel)}；睡眠：${sleep}；运动：${exercise}；护肤：${labels(log.skincare, skincareLabel)}；皮肤感受：${labels(log.feel, feelLabel)}
 【规则建议】
 ${advice}`
 }

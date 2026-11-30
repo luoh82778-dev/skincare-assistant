@@ -2129,6 +2129,79 @@ input[type="range"] {
   color: var(--muted);
 }
 
+/* ===== 今日已记录（对话自动打标签的回显） ===== */
+.today-recorded {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.today-recorded-head {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.today-recorded-head span {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.today-recorded-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recorded-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--sage-soft);
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--sage-dark);
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.recorded-tag span {
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.55;
+}
+
+.recorded-tag:active {
+  opacity: 0.6;
+}
+
+.recorded-tag.mood {
+  background: rgba(78, 122, 99, 0.14);
+  color: var(--sage-dark);
+}
+
+.recorded-tag.skincare {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.recorded-tag.feel {
+  background: rgba(185, 134, 63, 0.14);
+  color: var(--amber);
+}
+
+.recorded-tag.sleep {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
 /* ===== 皮肤趋势 ===== */
 .trend-empty {
   text-align: center;
@@ -2370,6 +2443,11 @@ input[type="range"] {
   color: var(--clay);
 }
 
+.trend-day-chip.mood {
+  background: var(--sage-soft);
+  color: var(--sage-dark);
+}
+
 .trend-days-note {
   margin-top: 10px;
   padding: 0 4px;
@@ -2464,4 +2542,46 @@ input[type="range"] {
 
 .auth-card .primary-btn {
   margin-top: 8px;
+}
+
+.recovery-code {
+  margin: 4px 0 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  text-align: center;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--sage-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.recovery-copy {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.auth-sub {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.auth-foot {
+  margin-top: 14px;
+  text-align: center;
+}
+
+.auth-link {
+  border: none;
+  background: none;
+  padding: 4px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--sage-dark);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
 }

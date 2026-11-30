@@ -119,6 +119,8 @@ const SQLITE_DDL = `
     salt TEXT NOT NULL,
     avatar_url TEXT,
     avatar_data TEXT,
+    recovery_hash TEXT,
+    recovery_salt TEXT,
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS sessions (
@@ -145,6 +147,8 @@ const PG_DDL = `
     salt TEXT NOT NULL,
     avatar_url TEXT,
     avatar_data TEXT,
+    recovery_hash TEXT,
+    recovery_salt TEXT,
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS sessions (
@@ -179,6 +183,16 @@ async function initDb() {
     } catch {
       /* 列已存在 */
     }
+    try {
+      await pgPool.query('ALTER TABLE users ADD COLUMN recovery_hash TEXT')
+    } catch {
+      /* 列已存在 */
+    }
+    try {
+      await pgPool.query('ALTER TABLE users ADD COLUMN recovery_salt TEXT')
+    } catch {
+      /* 列已存在 */
+    }
     return
   }
   await mkdir(DATA_DIR, { recursive: true })
@@ -186,6 +200,16 @@ async function initDb() {
   sqliteDb.exec(SQLITE_DDL)
   try {
     sqliteDb.exec('ALTER TABLE users ADD COLUMN avatar_data TEXT')
+  } catch {
+    /* 列已存在 */
+  }
+  try {
+    sqliteDb.exec('ALTER TABLE users ADD COLUMN recovery_hash TEXT')
+  } catch {
+    /* 列已存在 */
+  }
+  try {
+    sqliteDb.exec('ALTER TABLE users ADD COLUMN recovery_salt TEXT')
   } catch {
     /* 列已存在 */
   }
@@ -230,6 +254,20 @@ function verifyPassword(password, salt, hash) {
   const input = scryptSync(password, salt, 64)
   const stored = Buffer.from(hash, 'hex')
   return input.length === stored.length && timingSafeEqual(input, stored)
+}
+
+// 恢复码：8 位、避开易混淆字符，形如 ABCD-EFGH；数据库只存哈希。
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+function generateRecoveryCode() {
+  const bytes = randomBytes(8)
+  let raw = ''
+  for (let i = 0; i < 8; i++) raw += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length]
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`
+}
+
+function normalizeRecoveryCode(value) {
+  return String(value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
 }
 
 function parseCookies(req) {
@@ -319,16 +357,18 @@ async function handleAuthRegister(req, res) {
   }
   const salt = randomBytes(16).toString('hex')
   const hash = hashPassword(password, salt)
-  await dbRun('INSERT INTO users (name, password_hash, salt, created_at) VALUES (?, ?, ?, ?)', [
-    name,
-    hash,
-    salt,
-    new Date().toISOString(),
-  ])
+  const recoveryCode = generateRecoveryCode()
+  const recoverySalt = randomBytes(16).toString('hex')
+  const recoveryHash = hashPassword(normalizeRecoveryCode(recoveryCode), recoverySalt)
+  await dbRun(
+    'INSERT INTO users (name, password_hash, salt, recovery_hash, recovery_salt, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [name, hash, salt, recoveryHash, recoverySalt, new Date().toISOString()]
+  )
   const user = await dbGet('SELECT id, name, avatar_url FROM users WHERE name = ?', [name])
   const token = await createSession(user.id)
   setSessionCookie(res, token)
-  sendJson(res, 200, { user: publicUser(user) })
+  // 恢复码明文只在注册成功时返回这一次，前端提示用户妥善保存。
+  sendJson(res, 200, { user: publicUser(user), recoveryCode })
 }
 
 async function handleAuthLogin(req, res) {
@@ -354,6 +394,59 @@ async function handleAuthLogin(req, res) {
   const token = await createSession(user.id)
   setSessionCookie(res, token)
   sendJson(res, 200, { user: publicUser(user) })
+}
+
+// 用恢复码重置密码：不需要旧密码，也不依赖邮箱。
+async function handleAuthReset(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req))
+  } catch {
+    return sendJson(res, 400, { error: 'bad_json', message: '请求格式不正确' })
+  }
+  const name = String(payload?.name || '').trim()
+  const recoveryCode = normalizeRecoveryCode(payload?.recoveryCode)
+  const password = String(payload?.password || '')
+  if (password.length < 4) {
+    return sendJson(res, 400, { error: 'weak_password', message: '新密码至少 4 位' })
+  }
+  const user = await dbGet('SELECT id, recovery_hash, recovery_salt FROM users WHERE name = ?', [name])
+  if (!user || !user.recovery_hash) {
+    return sendJson(res, 401, { error: 'bad_recovery', message: '用户名或恢复码不对' })
+  }
+  if (!verifyPassword(recoveryCode, user.recovery_salt, user.recovery_hash)) {
+    return sendJson(res, 401, { error: 'bad_recovery', message: '用户名或恢复码不对' })
+  }
+  const salt = randomBytes(16).toString('hex')
+  const hash = hashPassword(password, salt)
+  await dbRun('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?', [hash, salt, user.id])
+  // 重置后旧登录全部失效，需用新密码重新登录。
+  await dbRun('DELETE FROM sessions WHERE user_id = ?', [user.id])
+  sendJson(res, 200, { ok: true })
+}
+
+// 注销账号：需登录 + 密码二次确认，删除账号与其全部数据。
+async function handleAuthDeleteAccount(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+  const user = await requireAuth(req, res)
+  if (!user) return
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req))
+  } catch {
+    return sendJson(res, 400, { error: 'bad_json', message: '请求格式不正确' })
+  }
+  const password = String(payload?.password || '')
+  const full = await dbGet('SELECT password_hash, salt FROM users WHERE id = ?', [user.id])
+  if (!full || !verifyPassword(password, full.salt, full.password_hash)) {
+    return sendJson(res, 401, { error: 'bad_password', message: '密码不对，无法注销' })
+  }
+  await dbRun('DELETE FROM sessions WHERE user_id = ?', [user.id])
+  await dbRun('DELETE FROM user_data WHERE user_id = ?', [user.id])
+  await dbRun('DELETE FROM users WHERE id = ?', [user.id])
+  clearSessionCookie(res)
+  sendJson(res, 200, { ok: true })
 }
 
 async function handleAuthLogout(req, res) {
@@ -729,6 +822,8 @@ const server = createServer((req, res) => {
   // 认证
   if (pathname === '/api/auth/register') return void handleAuthRegister(req, res)
   if (pathname === '/api/auth/login') return void handleAuthLogin(req, res)
+  if (pathname === '/api/auth/reset') return void handleAuthReset(req, res)
+  if (pathname === '/api/auth/delete') return void handleAuthDeleteAccount(req, res)
   if (pathname === '/api/auth/logout') return void handleAuthLogout(req, res)
   if (pathname === '/api/auth/me') return void handleAuthMe(req, res)
 

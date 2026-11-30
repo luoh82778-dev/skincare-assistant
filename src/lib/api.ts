@@ -30,14 +30,35 @@ async function parseError(res: Response): Promise<string> {
 }
 
 // 登录 / 注册 / 登出 / 当前用户
-export async function apiRegister(name: string, password: string): Promise<ApiUser> {
+export async function apiRegister(
+  name: string,
+  password: string
+): Promise<{ user: ApiUser; recoveryCode: string }> {
   const res = await fetch('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, password }),
   })
   if (!res.ok) throw new Error(await parseError(res))
-  return ((await res.json()) as { user: ApiUser }).user
+  return (await res.json()) as { user: ApiUser; recoveryCode: string }
+}
+
+export async function apiReset(name: string, recoveryCode: string, password: string): Promise<void> {
+  const res = await fetch('/api/auth/reset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, recoveryCode, password }),
+  })
+  if (!res.ok) throw new Error(await parseError(res))
+}
+
+export async function apiDeleteAccount(password: string): Promise<void> {
+  const res = await fetch('/api/auth/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  })
+  if (!res.ok) throw new Error(await parseError(res))
 }
 
 export async function apiLogin(name: string, password: string): Promise<ApiUser> {
