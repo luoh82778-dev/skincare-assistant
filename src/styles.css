@@ -2040,6 +2040,18 @@ input[type="range"] {
   color: var(--text);
 }
 
+.diet-group {
+  margin-bottom: 10px;
+}
+
+.diet-group-title {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
 /* ===== 习惯归因与主动提醒 ===== */
 .insight-list {
   display: flex;

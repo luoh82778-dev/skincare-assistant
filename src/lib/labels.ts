@@ -90,19 +90,38 @@ export const KIND_LABEL: Record<AdviceKind, string> = {
   remind: '提个醒',
 }
 
-export const DIET_OPTIONS = [
-  { id: 'hotpot', label: '火锅' },
-  { id: 'bbq', label: '烧烤' },
-  { id: 'spicy', label: '辛辣' },
-  { id: 'fried', label: '油炸' },
-  { id: 'sweet', label: '甜食' },
-  { id: 'milktea', label: '奶茶' },
-  { id: 'dairy', label: '奶制品' },
-  { id: 'alcohol', label: '酒' },
-  { id: 'fruit', label: '水果' },
-  { id: 'veggie', label: '蔬菜' },
-  { id: 'light', label: '清淡' },
+// 饮食按口味 / 健康度分组，勾选时更有逻辑。
+export const DIET_GROUPS = [
+  {
+    title: '清淡养肤',
+    items: [
+      { id: 'light', label: '清淡' },
+      { id: 'veggie', label: '蔬菜' },
+      { id: 'fruit', label: '水果' },
+    ],
+  },
+  {
+    title: '平常 / 甜口',
+    items: [
+      { id: 'dairy', label: '奶制品' },
+      { id: 'sweet', label: '甜食' },
+      { id: 'milktea', label: '奶茶' },
+    ],
+  },
+  {
+    title: '重口刺激',
+    items: [
+      { id: 'hotpot', label: '火锅' },
+      { id: 'bbq', label: '烧烤' },
+      { id: 'spicy', label: '辛辣' },
+      { id: 'fried', label: '油炸' },
+      { id: 'alcohol', label: '酒' },
+    ],
+  },
 ]
+
+// 平铺版：供各处做 id → label 映射（趋势、文案生成等）。
+export const DIET_OPTIONS = DIET_GROUPS.flatMap((group) => group.items)
 
 export const FEEL_OPTIONS = [
   { id: 'oily', label: '出油' },

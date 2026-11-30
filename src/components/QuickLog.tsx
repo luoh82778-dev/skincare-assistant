@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DayLog } from '../types'
-import { DIET_OPTIONS } from '../lib/labels'
+import { DIET_GROUPS } from '../lib/labels'
 
 const SLEEP_PRESETS = [5, 6, 7, 8]
 
@@ -48,18 +48,23 @@ export function QuickLog({
         <p className="sheet-desc">点两下就好，用来判断哪些习惯影响了第二天的皮肤。</p>
 
         <p className="quicklog-label">今天吃了什么</p>
-        <div className="chips">
-          {DIET_OPTIONS.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={`chip${diet.includes(item.id) ? ' active' : ''}`}
-              onClick={() => toggleDiet(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        {DIET_GROUPS.map((group) => (
+          <div key={group.title} className="diet-group">
+            <p className="diet-group-title">{group.title}</p>
+            <div className="chips">
+              {group.items.map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className={`chip${diet.includes(item.id) ? ' active' : ''}`}
+                  onClick={() => toggleDiet(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
 
         <p className="quicklog-label">睡了多久</p>
         <div className="chips">
