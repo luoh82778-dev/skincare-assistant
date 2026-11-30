@@ -24,6 +24,35 @@ const USE_PG = DATABASE_URL.length > 0
 const SESSION_COOKIE = 'fuji_session'
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 天
 
+// 注册限流：同一 IP 每小时最多 10 次注册，防止批量刷号（内存计数，重启清零）。
+const REGISTER_WINDOW_MS = 60 * 60 * 1000
+const REGISTER_MAX = 10
+const registerHits = new Map()
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for']
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim()
+  }
+  return req.socket?.remoteAddress || 'unknown'
+}
+
+function hitRegisterLimit(req) {
+  const ip = clientIp(req)
+  const now = Date.now()
+  const windowStart = now - REGISTER_WINDOW_MS
+  const recent = (registerHits.get(ip) || []).filter((time) => time > windowStart)
+  recent.push(now)
+  registerHits.set(ip, recent)
+  // 顺手清理已过期的其他 IP 记录，避免 Map 无限增长。
+  if (registerHits.size > 5000) {
+    for (const [key, times] of registerHits) {
+      if (!times.some((time) => time > windowStart)) registerHits.delete(key)
+    }
+  }
+  return recent.length > REGISTER_MAX
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -267,6 +296,9 @@ function publicUser(u) {
 // ---------- 认证接口 ----------
 async function handleAuthRegister(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+  if (hitRegisterLimit(req)) {
+    return sendJson(res, 429, { error: 'rate_limited', message: '注册太频繁了，请过一会儿再试' })
+  }
   let payload
   try {
     payload = JSON.parse(await readBody(req))
