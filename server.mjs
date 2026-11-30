@@ -1,10 +1,13 @@
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
-import { readFile, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
-import { extname, resolve, sep, basename } from 'node:path'
+import { readFile, stat, mkdir } from 'node:fs/promises'
+import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import pg from 'pg'
+
+const { Pool } = pg
 
 const PORT = Number(process.env.PORT || 8787)
 const MOCK = process.env.LLM_MOCK === '1'
@@ -12,10 +15,12 @@ const MOCK = process.env.LLM_MOCK === '1'
 // 线上部署：server.mjs 被复制进 dist 与 index.html 同级，直接用脚本所在目录。
 const HERE = resolve(fileURLToPath(new URL('.', import.meta.url)))
 const DIST = existsSync(resolve(HERE, 'dist', 'index.html')) ? resolve(HERE, 'dist') : HERE
-// 数据目录可通过环境变量配置，云平台挂持久磁盘时把 DATA_DIR 指向挂载点即可。
+// 本地 SQLite 的数据目录（仅在没有 DATABASE_URL 时使用）。
 const DATA_DIR = resolve(HERE, process.env.DATA_DIR || 'data')
-const AVATAR_DIR = resolve(DATA_DIR, 'avatars')
 const DB_PATH = resolve(DATA_DIR, 'app.db')
+// 设置 DATABASE_URL（例如 Supabase 的 Postgres 连接串）时走云端数据库，数据重启不丢。
+const DATABASE_URL = process.env.DATABASE_URL || ''
+const USE_PG = DATABASE_URL.length > 0
 const SESSION_COOKIE = 'fuji_session'
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 天
 
@@ -76,18 +81,15 @@ function readBody(req, maxBytes = 1024 * 1024) {
   })
 }
 
-// ---------- 数据库 ----------
-// 先确保数据目录存在，再打开数据库（SQLite 不会自动创建父目录）
-await mkdir(DATA_DIR, { recursive: true })
-await mkdir(AVATAR_DIR, { recursive: true })
-const db = new DatabaseSync(DB_PATH)
-db.exec(`
+// ---------- 数据库（Postgres 或本地 SQLite） ----------
+const SQLITE_DDL = `
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     salt TEXT NOT NULL,
     avatar_url TEXT,
+    avatar_data TEXT,
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS sessions (
@@ -104,7 +106,91 @@ db.exec(`
     chat TEXT,
     updated_at TEXT NOT NULL
   );
-`)
+`
+
+const PG_DDL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    avatar_url TEXT,
+    avatar_data TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS user_data (
+    user_id INTEGER PRIMARY KEY,
+    profile TEXT,
+    logs TEXT,
+    diagnosis TEXT,
+    chat TEXT,
+    updated_at TEXT NOT NULL
+  );
+`
+
+let pgPool = null
+let sqliteDb = null
+
+async function initDb() {
+  if (USE_PG) {
+    pgPool = new Pool({
+      connectionString: DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+    })
+    await pgPool.query(PG_DDL)
+    // 兼容早期没有 avatar_data 列的表
+    try {
+      await pgPool.query('ALTER TABLE users ADD COLUMN avatar_data TEXT')
+    } catch {
+      /* 列已存在 */
+    }
+    return
+  }
+  await mkdir(DATA_DIR, { recursive: true })
+  sqliteDb = new DatabaseSync(DB_PATH)
+  sqliteDb.exec(SQLITE_DDL)
+  try {
+    sqliteDb.exec('ALTER TABLE users ADD COLUMN avatar_data TEXT')
+  } catch {
+    /* 列已存在 */
+  }
+}
+
+// 把 SQLite 风格的 ? 占位符转成 Postgres 的 $1,$2…
+function toPg(sql) {
+  let i = 0
+  return sql.replace(/\?/g, () => `$${++i}`)
+}
+
+async function dbGet(sql, params = []) {
+  if (USE_PG) {
+    const result = await pgPool.query(toPg(sql), params)
+    return result.rows[0] ?? null
+  }
+  return sqliteDb.prepare(sql).get(...params) ?? null
+}
+
+async function dbAll(sql, params = []) {
+  if (USE_PG) {
+    const result = await pgPool.query(toPg(sql), params)
+    return result.rows
+  }
+  return sqliteDb.prepare(sql).all(...params)
+}
+
+async function dbRun(sql, params = []) {
+  if (USE_PG) {
+    await pgPool.query(toPg(sql), params)
+    return
+  }
+  sqliteDb.prepare(sql).run(...params)
+}
 
 // ---------- 认证辅助 ----------
 function hashPassword(password, salt) {
@@ -139,22 +225,21 @@ function clearSessionCookie(res) {
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`)
 }
 
-function currentUser(req) {
+async function currentUser(req) {
   const token = parseCookies(req)[SESSION_COOKIE]
   if (!token) return null
-  const row = db.prepare('SELECT user_id, expires_at FROM sessions WHERE token = ?').get(token)
+  const row = await dbGet('SELECT user_id, expires_at FROM sessions WHERE token = ?', [token])
   if (!row) return null
   if (new Date(row.expires_at).getTime() < Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token = ?').run(token)
+    await dbRun('DELETE FROM sessions WHERE token = ?', [token])
     return null
   }
-  const user = db.prepare('SELECT id, name, avatar_url FROM users WHERE id = ?').get(row.user_id)
-  return user || null
+  return (await dbGet('SELECT id, name, avatar_url FROM users WHERE id = ?', [row.user_id])) || null
 }
 
 // 未登录返回 null 并已写出 401；调用方拿到 null 直接 return。
-function requireAuth(req, res) {
-  const user = currentUser(req)
+async function requireAuth(req, res) {
+  const user = await currentUser(req)
   if (!user) {
     sendJson(res, 401, { error: 'unauthorized', message: '请先登录' })
     return null
@@ -162,16 +247,16 @@ function requireAuth(req, res) {
   return user
 }
 
-function createSession(userId) {
+async function createSession(userId) {
   const token = randomBytes(32).toString('hex')
   const now = new Date().toISOString()
   const expires = new Date(Date.now() + SESSION_TTL_MS).toISOString()
-  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
+  await dbRun('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', [
     token,
     userId,
     now,
-    expires
-  )
+    expires,
+  ])
   return token
 }
 
@@ -196,19 +281,21 @@ async function handleAuthRegister(req, res) {
   if (password.length < 4) {
     return sendJson(res, 400, { error: 'weak_password', message: '密码至少 4 位' })
   }
-  const exists = db.prepare('SELECT id FROM users WHERE name = ?').get(name)
+  const exists = await dbGet('SELECT id FROM users WHERE name = ?', [name])
   if (exists) {
     return sendJson(res, 409, { error: 'name_taken', message: '这个名字已经被注册了' })
   }
   const salt = randomBytes(16).toString('hex')
   const hash = hashPassword(password, salt)
-  const info = db
-    .prepare('INSERT INTO users (name, password_hash, salt, created_at) VALUES (?, ?, ?, ?)')
-    .run(name, hash, salt, new Date().toISOString())
-  const userId = Number(info.lastInsertRowid)
-  const token = createSession(userId)
+  await dbRun('INSERT INTO users (name, password_hash, salt, created_at) VALUES (?, ?, ?, ?)', [
+    name,
+    hash,
+    salt,
+    new Date().toISOString(),
+  ])
+  const user = await dbGet('SELECT id, name, avatar_url FROM users WHERE name = ?', [name])
+  const token = await createSession(user.id)
   setSessionCookie(res, token)
-  const user = db.prepare('SELECT id, name, avatar_url FROM users WHERE id = ?').get(userId)
   sendJson(res, 200, { user: publicUser(user) })
 }
 
@@ -222,14 +309,17 @@ async function handleAuthLogin(req, res) {
   }
   const name = String(payload?.name || '').trim()
   const password = String(payload?.password || '')
-  const user = db.prepare('SELECT id, name, avatar_url, password_hash, salt FROM users WHERE name = ?').get(name)
+  const user = await dbGet(
+    'SELECT id, name, avatar_url, password_hash, salt FROM users WHERE name = ?',
+    [name]
+  )
   if (!user) {
     return sendJson(res, 401, { error: 'not_found', message: '找不到这个档案，先注册一个吧' })
   }
   if (!verifyPassword(password, user.salt, user.password_hash)) {
     return sendJson(res, 401, { error: 'bad_password', message: '密码不对，再试试' })
   }
-  const token = createSession(user.id)
+  const token = await createSession(user.id)
   setSessionCookie(res, token)
   sendJson(res, 200, { user: publicUser(user) })
 }
@@ -237,27 +327,28 @@ async function handleAuthLogin(req, res) {
 async function handleAuthLogout(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
   const token = parseCookies(req)[SESSION_COOKIE]
-  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token)
+  if (token) await dbRun('DELETE FROM sessions WHERE token = ?', [token])
   clearSessionCookie(res)
   sendJson(res, 200, { ok: true })
 }
 
 async function handleAuthMe(req, res) {
   if (req.method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
-  const user = currentUser(req)
+  const user = await currentUser(req)
   if (!user) return sendJson(res, 401, { error: 'unauthorized', message: '请先登录' })
   sendJson(res, 200, { user: publicUser(user) })
 }
 
 // ---------- 数据接口 ----------
 const EMPTY_DATA = { profile: null, logs: {}, diagnosis: {}, chat: [] }
+const DATA_FIELDS = new Set(['profile', 'logs', 'diagnosis', 'chat'])
 
 async function handleGetData(req, res) {
-  const user = requireAuth(req, res)
+  const user = await requireAuth(req, res)
   if (!user) return
-  const row = db
-    .prepare('SELECT profile, logs, diagnosis, chat FROM user_data WHERE user_id = ?')
-    .get(user.id)
+  const row = await dbGet('SELECT profile, logs, diagnosis, chat FROM user_data WHERE user_id = ?', [
+    user.id,
+  ])
   const parse = (v, fallback) => {
     if (v == null) return fallback
     try {
@@ -275,9 +366,10 @@ async function handleGetData(req, res) {
 }
 
 async function handlePutData(req, res, field) {
-  const user = requireAuth(req, res)
+  const user = await requireAuth(req, res)
   if (!user) return
   if (req.method !== 'PUT') return sendJson(res, 405, { error: 'method_not_allowed' })
+  if (!DATA_FIELDS.has(field)) return sendJson(res, 400, { error: 'bad_field' })
   let payload
   try {
     payload = JSON.parse(await readBody(req, 2 * 1024 * 1024))
@@ -286,20 +378,26 @@ async function handlePutData(req, res, field) {
   }
   const json = JSON.stringify(payload)
   const now = new Date().toISOString()
-  const existing = db.prepare('SELECT user_id FROM user_data WHERE user_id = ?').get(user.id)
+  const existing = await dbGet('SELECT user_id FROM user_data WHERE user_id = ?', [user.id])
   if (existing) {
-    db.prepare(`UPDATE user_data SET ${field} = ?, updated_at = ? WHERE user_id = ?`).run(json, now, user.id)
+    await dbRun(`UPDATE user_data SET ${field} = ?, updated_at = ? WHERE user_id = ?`, [
+      json,
+      now,
+      user.id,
+    ])
   } else {
-    db.prepare(
-      `INSERT INTO user_data (user_id, ${field}, updated_at) VALUES (?, ?, ?)`
-    ).run(user.id, json, now)
+    await dbRun(`INSERT INTO user_data (user_id, ${field}, updated_at) VALUES (?, ?, ?)`, [
+      user.id,
+      json,
+      now,
+    ])
   }
   sendJson(res, 200, { ok: true })
 }
 
-// ---------- 头像 ----------
+// ---------- 头像（存数据库，不依赖服务器磁盘） ----------
 async function handleAvatarUpload(req, res) {
-  const user = requireAuth(req, res)
+  const user = await requireAuth(req, res)
   if (!user) return
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
   let payload
@@ -313,54 +411,39 @@ async function handleAvatarUpload(req, res) {
   if (!match) {
     return sendJson(res, 400, { error: 'invalid_image', message: '请上传图片文件' })
   }
-  const ext = match[1] === 'jpg' ? 'jpg' : match[1]
-  let buffer
-  try {
-    buffer = Buffer.from(match[2], 'base64')
-  } catch {
-    return sendJson(res, 400, { error: 'invalid_image', message: '图片解码失败' })
-  }
-  if (buffer.length > 2 * 1024 * 1024) {
+  if (Buffer.byteLength(match[2], 'base64') > 2 * 1024 * 1024) {
     return sendJson(res, 400, { error: 'too_large', message: '图片太大了，请压缩后再试' })
   }
-  const fileName = `${Date.now()}-${randomBytes(8).toString('hex')}.${ext}`
-  await writeFile(resolve(AVATAR_DIR, fileName), buffer)
-  const url = `/avatars/${fileName}`
-  // 删除该用户旧头像文件（防止堆积），失败不影响主流程
-  try {
-    const old = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(user.id)
-    if (old?.avatar_url && old.avatar_url.startsWith('/avatars/')) {
-      const oldFile = basename(old.avatar_url)
-      const oldPath = resolve(AVATAR_DIR, oldFile)
-      if (oldPath.startsWith(AVATAR_DIR + sep) && existsSync(oldPath)) await unlink(oldPath)
-    }
-  } catch {
-    /* ignore */
-  }
-  db.prepare('UPDATE users SET avatar_url = ? WHERE id = ?').run(url, user.id)
+  // URL 带版本参数，换头像后浏览器不会用旧缓存。
+  const url = `/avatars/${user.id}?v=${Date.now()}`
+  await dbRun('UPDATE users SET avatar_data = ?, avatar_url = ? WHERE id = ?', [
+    dataUrl,
+    url,
+    user.id,
+  ])
   sendJson(res, 200, { url })
 }
 
 async function handleAvatarFile(req, res, pathname) {
-  const name = basename(pathname)
-  // 防路径穿越：只允许纯文件名
-  if (!name || name.includes('..') || name.includes('/') || name.includes('\\')) {
+  const id = Number(pathname.slice('/avatars/'.length))
+  if (!Number.isInteger(id) || id <= 0) {
     res.statusCode = 404
     return res.end('Not found')
   }
-  const target = resolve(AVATAR_DIR, name)
-  if (!target.startsWith(AVATAR_DIR + sep)) {
-    res.statusCode = 403
-    return res.end('Forbidden')
-  }
-  try {
-    const data = await readFile(target)
-    res.setHeader('Content-Type', MIME[extname(target)] || 'application/octet-stream')
-    res.end(data)
-  } catch {
+  const row = await dbGet('SELECT avatar_data FROM users WHERE id = ?', [id])
+  const dataUrl = row?.avatar_data
+  if (!dataUrl) {
     res.statusCode = 404
-    res.end('Not found')
+    return res.end('Not found')
   }
+  const match = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl)
+  if (!match) {
+    res.statusCode = 404
+    return res.end('Not found')
+  }
+  res.setHeader('Content-Type', match[1])
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+  res.end(Buffer.from(match[2], 'base64'))
 }
 
 // ---------- 原有 LLM 转发 ----------
@@ -379,7 +462,7 @@ async function handleChat(req, res) {
     return
   }
 
-  if (!requireAuth(req, res)) return
+  if (!(await requireAuth(req, res))) return
 
   let payload
   try {
@@ -468,7 +551,7 @@ async function handleVision(req, res) {
     return
   }
 
-  if (!requireAuth(req, res)) return
+  if (!(await requireAuth(req, res))) return
 
   let payload
   try {
@@ -604,6 +687,8 @@ async function handleStatic(req, res) {
   }
 }
 
+await initDb()
+
 const server = createServer((req, res) => {
   applySecurityHeaders(res)
   const url = new URL(req.url || '/', 'http://localhost')
@@ -631,7 +716,7 @@ const server = createServer((req, res) => {
   if (pathname.startsWith('/api/chat')) return void handleChat(req, res)
 
   if (pathname === '/api/health') {
-    sendJson(res, 200, { ok: true, mock: MOCK })
+    sendJson(res, 200, { ok: true, mock: MOCK, db: USE_PG ? 'postgres' : 'sqlite' })
     return
   }
 
@@ -639,5 +724,7 @@ const server = createServer((req, res) => {
 })
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[server] http://0.0.0.0:${PORT}  llm=${MOCK ? 'mock' : 'byok'}  data=${DATA_DIR}`)
+  console.log(
+    `[server] http://0.0.0.0:${PORT}  llm=${MOCK ? 'mock' : 'byok'}  db=${USE_PG ? 'postgres' : `sqlite(${DB_PATH})`}`
+  )
 })
