@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { formatCN, keyToDate, lastNDays, shortWeekday, todayKey } from '../lib/date'
 import { loadDiagnosisHistory, loadLogs, removeDiagnosisForDate } from '../lib/storage'
-import { buildAttribution } from '../lib/insight'
 import { DIET_OPTIONS } from '../lib/labels'
 import { compareScore, diffIssues, scoreDiagnosis, scoreLabel, TREND_TEXT } from '../lib/trend'
 
@@ -19,7 +18,6 @@ export function Trend({
 }) {
   const [history, setHistory] = useState(() => loadDiagnosisHistory())
   const [logs, setLogs] = useState(() => loadLogs())
-  const insight = useMemo(() => buildAttribution(history, logs), [history, logs])
   const days = lastNDays(7)
   const today = todayKey()
 
@@ -135,37 +133,6 @@ export function Trend({
           </div>
         )}
       </div>
-
-      <section className="section">
-        <div className="section-head">
-          <h2>习惯和皮肤的关系</h2>
-          <span>根据记录估算</span>
-        </div>
-        {insight.items.length > 0 ? (
-          <div className="card insight-list">
-            {insight.items.map((item) => (
-              <div className="insight-row" key={item.id}>
-                <span className={`insight-tag ${item.avgDelta < 0 ? 'bad' : 'good'}`}>
-                  {item.label}
-                </span>
-                <p className="insight-text">
-                  {item.avgDelta < 0 ? '第二天平均低' : '第二天平均高'} {Math.abs(item.avgDelta)} 分
-                </p>
-                <span className="insight-meta">{item.samples} 次</span>
-              </div>
-            ))}
-            <p className="insight-note">
-              只统计「当天有记录、第二天也测了肤」的连续两天，记录越多越准，不构成医学结论。
-            </p>
-          </div>
-        ) : (
-          <div className="card">
-            <p className="disclaimer">
-              再记录几天就能看到。需要在今日页用「快速记录」或对话留下当天的饮食作息，并且第二天也测了肤，这里才会显示哪些习惯在影响你的分数。
-            </p>
-          </div>
-        )}
-      </section>
 
       <section className="section">
         <div className="section-head">
