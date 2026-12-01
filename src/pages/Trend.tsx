@@ -10,6 +10,26 @@ const H = 120
 const PAD_X = 18
 const PAD_Y = 16
 
+// 三条客观指标各自的取值范围，用于把不同量纲放到同一张迷你曲线里。
+const METRIC_DEFS = [
+  { key: 'ita' as const, label: 'ITA° 肤色', unit: '°', min: -20, max: 70 },
+  { key: 'redness' as const, label: '泛红 a*', unit: '', min: 5, max: 25 },
+  { key: 'shine' as const, label: '油光', unit: '%', min: 0, max: 40 },
+]
+
+function sparkPath(values: (number | null)[], min: number, max: number): string {
+  const step = values.length > 1 ? 100 / (values.length - 1) : 0
+  const parts: string[] = []
+  values.forEach((value, index) => {
+    if (value === null) return
+    const clamped = Math.max(min, Math.min(max, value))
+    const x = index * step
+    const y = 4 + (1 - (clamped - min) / (max - min)) * 24
+    parts.push(`${parts.length === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`)
+  })
+  return parts.join(' ')
+}
+
 export function Trend({
   onGoCheck,
   onDeleteDay,
@@ -56,6 +76,17 @@ export function Trend({
   }
 
   const recorded = series.filter((item) => item.score !== null)
+
+  // 客观指标取自每天诊断里本地算出的 metrics，老数据没有就显示为空。
+  const metricSeries = METRIC_DEFS.map((def) => {
+    const values = series.map((item) => {
+      const metrics = item.diagnosis?.metrics
+      return metrics ? metrics[def.key] : null
+    })
+    const latestValue = [...values].reverse().find((value): value is number => value !== null) ?? null
+    return { ...def, values, latestValue }
+  })
+  const hasMetrics = metricSeries.some((item) => item.latestValue !== null)
 
   const points = series.map((item, index) => {
     const x = PAD_X + (index * (W - PAD_X * 2)) / (series.length - 1)
@@ -208,6 +239,37 @@ export function Trend({
           </div>
         </div>
       </section>
+
+      {hasMetrics && (
+        <section className="section">
+          <div className="section-head">
+            <h2>客观指标</h2>
+            <span>照片像素算出</span>
+          </div>
+          <div className="metric-grid">
+            {metricSeries.map((item) => (
+              <div className="metric-card" key={item.key}>
+                <p className="metric-label">{item.label}</p>
+                <p className="metric-value">
+                  {item.latestValue === null ? '—' : `${item.latestValue}${item.unit}`}
+                </p>
+                <svg
+                  viewBox="0 0 100 32"
+                  className="metric-spark"
+                  role="img"
+                  aria-label={`${item.label}最近 7 天曲线`}
+                  preserveAspectRatio="none"
+                >
+                  <path d={sparkPath(item.values, item.min, item.max)} className="metric-spark-line" />
+                </svg>
+              </div>
+            ))}
+          </div>
+          <p className="metric-note">
+            ITA° 越大肤色越白，a* 越大越泛红，油光占比越高越出油。数值受光线和角度影响，只看自己的变化趋势。
+          </p>
+        </section>
+      )}
 
       <section className="section">
         <div className="section-head">

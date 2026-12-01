@@ -3,6 +3,7 @@ import type { DayLog, SkinDiagnosis, SkinProfile } from '../types'
 import { loadLatestDiagnosis, loadLLMConfig, saveDiagnosisForDate } from '../lib/storage'
 import { hasLLMConfig } from '../lib/llm'
 import { askVision, compressImage, diagnosisToFeel, mockDiagnosis, visionErrorText } from '../lib/vision'
+import { analyzeSkinPhoto, itaLabel, type ImageQuality, type SkinAnalysis } from '../lib/skinmetrics'
 import { todayKey } from '../lib/date'
 import { scoreDiagnosis, scoreLabel } from '../lib/trend'
 
@@ -27,6 +28,8 @@ export function SkinCheck({
   const [preview, setPreview] = useState<string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 拍摄质量校验结果：blockers 非空时必须重拍，warnings 只在结果页提示。
+  const [quality, setQuality] = useState<ImageQuality | null>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
   const galleryInput = useRef<HTMLInputElement>(null)
 
@@ -49,12 +52,29 @@ export function SkinCheck({
     }
     setPreview(dataUrl)
     setAnalyzing(true)
+    setQuality(null)
+
+    // 先做人脸检测 → 裁剪 → 本地指标 → 拍摄质量校验；不合格就停下让用户重拍。
+    let analysis: SkinAnalysis
+    try {
+      analysis = await analyzeSkinPhoto(dataUrl)
+    } catch {
+      setError('这张图片分析失败，换一张再试')
+      setAnalyzing(false)
+      return
+    }
+    if (!analysis.quality.ok) {
+      setQuality(analysis.quality)
+      setAnalyzing(false)
+      return
+    }
+    const metrics = analysis.metrics
 
     const config = loadLLMConfig()
     let next: SkinDiagnosis | null = null
 
     if (hasLLMConfig(config)) {
-      const result = await askVision({ image: dataUrl, profile, config })
+      const result = await askVision({ image: dataUrl, profile, config, metrics: metrics ?? undefined })
       if (result.ok) {
         next = result.diagnosis
       } else {
@@ -67,9 +87,11 @@ export function SkinCheck({
       next = mockDiagnosis()
     }
 
-    saveDiagnosisForDate(todayKey(), next)
-    setDiagnosis(next)
-    syncToLog(next)
+    const final: SkinDiagnosis = metrics ? { ...next, metrics } : next
+    saveDiagnosisForDate(todayKey(), final)
+    setDiagnosis(final)
+    setQuality(analysis.quality)
+    syncToLog(final)
     setAnalyzing(false)
   }
 
@@ -77,6 +99,7 @@ export function SkinCheck({
     setPreview(null)
     setError(null)
     setDiagnosis(null)
+    setQuality(null)
   }
 
   // 点「重新检测」直接弹出文件选择，一步到位，不用先回到上传页。
@@ -111,6 +134,22 @@ export function SkinCheck({
           </div>
           <p className="scan-text">小肤正在看你的皮肤…</p>
         </div>
+      ) : quality && quality.blockers.length > 0 && preview ? (
+        <div className="quality-stage">
+          <div className="quality-preview">
+            <img src={preview} alt="没有通过质量校验的照片" />
+          </div>
+          <p className="quality-title">这张照片不太适合测肤</p>
+          <ul className="quality-list">
+            {[...quality.blockers, ...quality.warnings].map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <p className="quality-hint">换个地方、正对镜头再拍一张，指标会更稳。</p>
+          <button type="button" className="primary-btn" onClick={triggerUpload}>
+            重新拍一张
+          </button>
+        </div>
       ) : diagnosis ? (
         <div className="result-stage">
           {preview && (
@@ -129,6 +168,27 @@ export function SkinCheck({
             <p className="result-summary-text">{diagnosis.summary}</p>
             <p className="result-meta">检测于 {formatDetectedAt(diagnosis.detectedAt)}</p>
           </div>
+
+          {diagnosis.metrics && (
+            <div className="result-metrics">
+              <div className="result-metric">
+                <span className="result-metric-value">{diagnosis.metrics.ita}°</span>
+                <span className="result-metric-label">ITA° · {itaLabel(diagnosis.metrics.ita)}</span>
+              </div>
+              <div className="result-metric">
+                <span className="result-metric-value">{diagnosis.metrics.redness}</span>
+                <span className="result-metric-label">泛红 a*</span>
+              </div>
+              <div className="result-metric">
+                <span className="result-metric-value">{diagnosis.metrics.shine}%</span>
+                <span className="result-metric-label">油光占比</span>
+              </div>
+            </div>
+          )}
+
+          {quality && quality.warnings.length > 0 && (
+            <p className="quality-note">拍摄提示：{quality.warnings.join('；')}</p>
+          )}
 
           {diagnosis.issues.length > 0 ? (
             <ul className="issue-list">
@@ -219,7 +279,7 @@ export function SkinCheck({
       )}
 
       <p className="privacy-note">
-        图片只发送到你配置的模型用于本次分析，不会保存在本机或服务器上。
+        人脸检测和客观指标都在你的浏览器本地计算；图片只发送到你配置的模型用于本次分析，不会保存在本机或服务器上。
       </p>
     </div>
   )

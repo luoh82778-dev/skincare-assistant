@@ -1,4 +1,4 @@
-import type { LLMConfig, SkinDiagnosis, SkinProfile } from '../types'
+import type { LLMConfig, SkinDiagnosis, SkinMetrics, SkinProfile } from '../types'
 import { SENSITIVITY_LABEL, SKIN_TYPE_LABEL } from './labels'
 
 // 模型只能从这个清单里选问题，避免它编造诊断维度。
@@ -49,14 +49,25 @@ export function diagnosisToFeel(issues: { id: string }[]): string[] {
   return Array.from(set)
 }
 
-export function buildVisionPrompt(profile: SkinProfile): string {
+export function buildVisionPrompt(profile: SkinProfile, metrics?: SkinMetrics): string {
   const catalog = ISSUE_CATALOG.map(
     (item, index) => `${index + 1}. ${item.id} ${item.name}（${item.hint}）`,
   ).join('\n')
+  // 客观指标由本地程序算好，模型只用来解读，不允许自己编数值。
+  const metricsBlock = metrics
+    ? `
+【本地客观指标（已由程序从像素算出，只用于你解读，不要改写或编造数值）】
+- ITA° ${metrics.ita}（越大肤色越白）
+- 泛红 a* ${metrics.redness}（越大越泛红）
+- 油光占比 ${metrics.shine}%（越大越油）
+- 纹理强度 ${metrics.texture}/100（越大越粗糙）
+请把这些数值当作事实参考来支撑 summary 和 suggestion，但不要在回答里重复罗列数字。
+`
+    : ''
   return `你是「小肤」的皮肤检测助手。请只看照片里真实可见的皮肤状态，客观、完整地列出问题，不需要安慰用户，也不要为了显得严格而硬找问题。
 
 用户肤质：${SKIN_TYPE_LABEL[profile.skinType]}，${SENSITIVITY_LABEL[profile.sensitivity]}。
-
+${metricsBlock}
 【逐项检查下面每一个问题，只有能直接看出来时才列出来】
 ${catalog}
 
@@ -197,6 +208,7 @@ export async function askVision(params: {
   image: string
   profile: SkinProfile
   config: LLMConfig
+  metrics?: SkinMetrics
 }): Promise<VisionOutcome> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 28000)
@@ -205,7 +217,7 @@ export async function askVision(params: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        prompt: buildVisionPrompt(params.profile),
+        prompt: buildVisionPrompt(params.profile, params.metrics),
         image: params.image,
         config: {
           baseUrl: params.config.baseUrl.trim().replace(/\/+$/, ''),

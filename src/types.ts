@@ -69,9 +69,20 @@ export interface DiagnosisIssue {
   note: string
 }
 
+// 从照片像素本地算出来的客观指标，不依赖大模型，也不上传原图。
+// ita/redness/shine 是趋势页展示的三条曲线，lightness/texture 留作辅助参考。
+export interface SkinMetrics {
+  lightness: number // L* 亮度（CIELAB）
+  ita: number // ITA° 肤色深浅角，越大越白
+  redness: number // a* 红度，越大越泛红
+  shine: number // 高光像素占比 %，越大越油光
+  texture: number // 纹理强度 0-100，越大越粗糙
+}
+
 export interface SkinDiagnosis {
   issues: DiagnosisIssue[]
   summary: string
   suggestion: string
   detectedAt: string
+  metrics?: SkinMetrics
 }

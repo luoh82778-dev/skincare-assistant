@@ -1922,6 +1922,114 @@ input[type="range"] {
   color: var(--muted);
 }
 
+.result-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.result-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.result-metric-value {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--sage-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-metric-label {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.quality-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.quality-preview {
+  width: 100%;
+  max-width: 260px;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--surface-soft);
+  filter: saturate(0.85) brightness(0.96);
+}
+
+.quality-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.quality-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--clay);
+}
+
+.quality-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--clay-soft);
+  list-style: none;
+  text-align: left;
+}
+
+.quality-list li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.quality-list li::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--clay);
+}
+
+.quality-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.quality-note {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--amber-soft);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--amber);
+}
+
 .issue-list {
   display: flex;
   flex-direction: column;
@@ -2545,6 +2653,59 @@ input[type="range"] {
 }
 
 .trend-days-note {
+  margin-top: 10px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.metric-card {
+  padding: 12px 10px 8px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.metric-label {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.metric-value {
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--sage-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-spark {
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin-top: 6px;
+  overflow: visible;
+}
+
+.metric-spark-line {
+  fill: none;
+  stroke: var(--sage);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.metric-note {
   margin-top: 10px;
   padding: 0 4px;
   color: var(--muted);

@@ -66,6 +66,9 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
+  // MediaPipe 人脸检测的 WASM 必须用 application/wasm，否则流式实例化会失败。
+  '.wasm': 'application/wasm',
+  '.tflite': 'application/octet-stream',
 }
 
 function sendJson(res, status, payload) {
@@ -76,11 +79,13 @@ function sendJson(res, status, payload) {
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // MediaPipe 的人脸检测需要编译 WebAssembly，Chrome 要求在 CSP 里显式允许 wasm。
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self'",
+  "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
