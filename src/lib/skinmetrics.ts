@@ -109,49 +109,66 @@ function centerRect(w: number, h: number, scale: number): Rect {
   }
 }
 
-// 马赛克 / 像素化检测：真实照片的灰度梯度是均匀分布的，
-// 而马赛克的强边缘几乎都集中在块边界（固定间隔的行/列）上。
-// 对若干候选块尺寸算「块边界梯度占比」，占比越高说明像素化越严重。
-// 拉普拉斯方差会把马赛克误判成清晰，所以必须单独拦这一项。
+// 马赛克 / 像素化检测：真实皮肤纹理是随机分布的，马赛克则在固定周期上重复出现。
+// 对梯度剖面做周期扫描（3.5~30px，0.25px 步长），取最强周期成分占总梯度的比例。
+// 不能只试 6/8/10/12/16 这类整数块尺寸：图片缩放后马赛克周期常是非整数（如 7.25px），
+// 且相位不一定和坐标轴对齐，固定块尺寸会整体漏检。
+function profilePeriodicity(profile: Float64Array, from: number, to: number): number {
+  let sum = 0
+  for (let i = from; i < to; i += 1) sum += profile[i]
+  if (sum < 1) return 0
+
+  let best = 0
+  for (let period = 3.5; period <= 30; period += 0.25) {
+    const step = (2 * Math.PI) / period
+    const cd = Math.cos(step)
+    const sd = Math.sin(step)
+    // 用复数旋转累乘代替逐点三角函数，等价于对 e^{-i·step·i} 做 DFT。
+    let c = Math.cos(-step * from)
+    let s = Math.sin(-step * from)
+    let re = 0
+    let im = 0
+    for (let i = from; i < to; i += 1) {
+      re += profile[i] * c
+      im += profile[i] * s
+      const nc = c * cd + s * sd
+      s = s * cd - c * sd
+      c = nc
+    }
+    const ratio = (2 * Math.sqrt(re * re + im * im)) / sum
+    if (ratio > best) best = ratio
+  }
+  return best
+}
+
 function blockinessScore(
   gray: Float32Array,
+  mask: Uint8Array,
   w: number,
+  h: number,
   x0: number,
   y0: number,
   x1: number,
   y1: number,
 ): number {
-  const sizes = [6, 8, 10, 12, 16]
-  let bestRatio = 0
-  for (const B of sizes) {
-    let boundary = 0
-    let total = 0
-    for (let y = y0; y < y1; y += 1) {
-      const rowBoundary = y % B === 0
-      for (let x = x0 + 1; x < x1; x += 1) {
-        const p = y * w + x
-        const dh = Math.abs(gray[p] - gray[p - 1])
-        total += dh
-        if (rowBoundary) boundary += dh
-      }
+  const gx = new Float64Array(w)
+  const gy = new Float64Array(h)
+  // 只统计皮肤像素之间的梯度，避免头发、眉毛这类天然规律纹理被当成马赛克。
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0 + 1; x < x1; x += 1) {
+      const p = y * w + x
+      if (mask[p] && mask[p - 1]) gx[x] += Math.abs(gray[p] - gray[p - 1])
     }
-    for (let x = x0; x < x1; x += 1) {
-      const colBoundary = x % B === 0
-      for (let y = y0 + 1; y < y1; y += 1) {
-        const p = y * w + x
-        const dv = Math.abs(gray[p] - gray[p - w])
-        total += dv
-        if (colBoundary) boundary += dv
-      }
-    }
-    // 纹理太少的画面（过暗/过糊）不参与判断，避免误报。
-    if (total < 80) continue
-    // 均匀分布时边界梯度约占 1/B；像素化时趋近 1。
-    const ratio = (B * boundary) / total
-    if (ratio > bestRatio) bestRatio = ratio
   }
-  // ratio 1 → 0 分，ratio 4 → 100 分。
-  return Math.max(0, Math.min(100, Math.round(((bestRatio - 1) / 3) * 100)))
+  for (let x = x0; x < x1; x += 1) {
+    for (let y = y0 + 1; y < y1; y += 1) {
+      const p = y * w + x
+      if (mask[p] && mask[p - w]) gy[y] += Math.abs(gray[p] - gray[p - w])
+    }
+  }
+  const ratio = Math.max(profilePeriodicity(gx, x0, x1), profilePeriodicity(gy, y0, y1))
+  // 真实皮肤纹理的周期成分一般低于 0.25，马赛克会到 0.9 以上；0.35 起算，0.65 封顶。
+  return Math.max(0, Math.min(100, Math.round(((ratio - 0.35) / 0.3) * 100)))
 }
 
 export async function analyzeSkinPhoto(dataUrl: string): Promise<SkinAnalysis> {
@@ -251,7 +268,7 @@ export async function analyzeSkinPhoto(dataUrl: string): Promise<SkinAnalysis> {
   // 用对数映射压到 0-100，避免个别噪点把数值拉爆。
   const sharpness = Math.max(0, Math.min(100, Math.round(Math.log10(1 + Math.max(0, lapVar)) * 30)))
   // 马赛克 / 像素化检测：拉普拉斯会把马赛克误判成清晰，这里单独拦。
-  const blockiness = blockinessScore(gray, w, x0, y0, x1, y1)
+  const blockiness = blockinessScore(gray, mask, w, h, x0, y0, x1, y1)
 
   const brightness = count > 0 ? sumL / count : grayCount > 0 ? (graySum / grayCount) * (100 / 255) : 0
   const faceRatio = faceBox ? (faceBox.width * faceBox.height) / (img.width * img.height) * 100 : 0
