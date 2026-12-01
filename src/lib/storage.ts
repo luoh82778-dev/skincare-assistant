@@ -77,7 +77,10 @@ export async function syncDataFromServer(): Promise<boolean> {
     else localStorage.removeItem(scoped(PROFILE_KEY))
     localStorage.setItem(scoped(LOGS_KEY), JSON.stringify(data.logs ?? {}))
     localStorage.setItem(scoped(DIAGNOSIS_KEY), JSON.stringify(data.diagnosis ?? {}))
-    localStorage.setItem(scoped(CHAT_KEY), JSON.stringify(data.chat ?? {}))
+    // 服务端早期版本把空聊天返回成 []，写进本地会让按日期写入失效，这里统一纠正成对象。
+    const chatValue =
+      data.chat && typeof data.chat === 'object' && !Array.isArray(data.chat) ? data.chat : {}
+    localStorage.setItem(scoped(CHAT_KEY), JSON.stringify(chatValue))
   } catch {
     // 存储不可用时仅保留内存态
   }
@@ -196,7 +199,11 @@ export function markAiGreeting(date: string): void {
 export function loadChat(): Record<string, ChatMessage[]> {
   try {
     const raw = localStorage.getItem(scoped(CHAT_KEY))
-    return raw ? (JSON.parse(raw) as Record<string, ChatMessage[]>) : {}
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    // 兼容历史脏数据：早版本云端把空聊天存成了 []，按日期写入会丢失，这里强制纠正成对象。
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return parsed as Record<string, ChatMessage[]>
   } catch {
     return {}
   }

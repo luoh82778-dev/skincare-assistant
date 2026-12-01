@@ -481,7 +481,8 @@ async function handleAuthMe(req, res) {
 }
 
 // ---------- 数据接口 ----------
-const EMPTY_DATA = { profile: null, logs: {}, diagnosis: {}, chat: [] }
+// chat 必须是对象（按日期存对话），默认值不能是数组，否则前端按日期写入会丢数据。
+const EMPTY_DATA = { profile: null, logs: {}, diagnosis: {}, chat: {} }
 const DATA_FIELDS = new Set(['profile', 'logs', 'diagnosis', 'chat'])
 
 async function handleGetData(req, res) {
