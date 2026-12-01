@@ -241,13 +241,18 @@ export function composeReply(
   }
 }
 
-export function greetingMessage(profile: SkinProfile, canType = false): ChatMessage {
+export function greetingMessage(
+  profile: SkinProfile,
+  canType = false,
+  userName?: string | null,
+): ChatMessage {
   const hint = canType ? '也可以直接输入告诉我。' : '点下面的标签就能记。'
+  const hello = userName ? `，${userName}` : ''
 
   return {
     // 加版本号，保证旧版本存下的问候语能在打开时刷新成新版问候。
     id: 'greeting-v3',
     role: 'assistant',
-    text: `${greetingByHour(new Date().getHours())}，我是小肤。今天心情怎么样？${hint}我会结合你是${SKIN_TYPE_LABEL[profile.skinType]}的肤质，随时帮你看看吃什么、怎么护肤。`,
+    text: `${greetingByHour(new Date().getHours())}${hello}，我是小肤。今天心情怎么样？${hint}我会陪你一起记录吃喝和护肤。`,
   }
 }

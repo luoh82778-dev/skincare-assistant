@@ -165,14 +165,16 @@ export async function testLLM(config: LLMConfig): Promise<boolean> {
 export async function askGreeting(params: {
   profile: SkinProfile
   config: LLMConfig
+  name?: string | null
 }): Promise<string | null> {
-  const skin = SKIN_TYPE_LABEL[params.profile.skinType]
+  const who = params.name ? `用户叫「${params.name}」，打招呼时直接叫名字。` : '用户还没有设置名字。'
   const system = `你是「小肤」，用户的护肤生活小助手。用户刚打开应用，你要主动打一声招呼。
 要求：
-1. 先说一句问候，再问今天心情如何。
-2. 语气像朋友聊天，可以自然提到你在，随时能帮他看吃喝和护肤。
-3. 一句话，不超过 60 字，中文口语。
-4. 只输出这一句话，不要 Markdown、不要项目符号、不要换行、不要给建议清单。`
+1. ${who}
+2. 先说一句问候，再问今天心情如何。
+3. 语气像朋友聊天，可以自然提到你在，随时能帮他看吃喝和护肤。
+4. 一句话，不超过 60 字，中文口语。
+5. 只输出这一句话，不要 Markdown、不要项目符号、不要换行、不要给建议清单。`
 
   return postChat(
     [

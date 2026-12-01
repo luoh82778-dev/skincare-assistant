@@ -10,6 +10,7 @@ import { buildReminder, buildAttribution } from '../lib/insight'
 import {
   addMentions,
   clearLLMConfig,
+  getCurrentUser,
   hasAiGreeting,
   loadChat,
   loadDiagnosisHistory,
@@ -37,8 +38,9 @@ export function Today({
   userAvatar?: string | null
 }) {
   const now = new Date()
+  const userName = getCurrentUser()
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const greeting = greetingMessage(profile, hasLLMConfig(loadLLMConfig()))
+    const greeting = greetingMessage(profile, hasLLMConfig(loadLLMConfig()), userName)
     const stored = loadChat()[log.date]
     if (stored && stored.length > 0) {
       // 只存了旧版问候语时换成新版三段式问候；已经聊过就保留原记录。
@@ -74,7 +76,7 @@ export function Today({
     if (messages.some((message) => message.role === 'user')) return
     greetedRef.current = true
     void (async () => {
-      const text = await askGreeting({ profile, config })
+      const text = await askGreeting({ profile, config, name: userName })
       if (!text) return
       markAiGreeting(log.date)
       setMessages((previous) =>
@@ -417,7 +419,7 @@ export function Today({
           setMessages(
             stored && stored.length > 0
               ? stored
-              : [greetingMessage(profile, hasLLMConfig(config))],
+              : [greetingMessage(profile, hasLLMConfig(config), userName)],
           )
         }}
       />
