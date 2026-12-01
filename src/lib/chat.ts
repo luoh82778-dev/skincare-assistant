@@ -242,13 +242,12 @@ export function composeReply(
 }
 
 export function greetingMessage(profile: SkinProfile, canType = false): ChatMessage {
-  const hint = canType
-    ? '选下面的场景，或直接在输入框告诉我吃了什么、睡得怎么样'
-    : '选下面一个场景'
+  const hint = canType ? '也可以直接输入告诉我。' : '点下面的标签就能记。'
 
   return {
-    id: 'greeting',
+    // 加版本号，保证旧版本存下的问候语能在打开时刷新成新版三段式问候。
+    id: 'greeting-v2',
     role: 'assistant',
-    text: `${greetingByHour(new Date().getHours())}。今天想聊哪一段？${hint}，我会结合你的${SKIN_TYPE_LABEL[profile.skinType]}，告诉你今晚先做什么。`,
+    text: `${greetingByHour(new Date().getHours())}，我是小肤。今天皮肤感觉怎么样，有没有出油、紧绷或泛红？今天心情又如何？${hint}我会结合你是${SKIN_TYPE_LABEL[profile.skinType]}的肤质，帮你看今天的重点。`,
   }
 }

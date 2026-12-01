@@ -21,7 +21,7 @@ import {
 } from '../lib/storage'
 import { formatCN, keyToDate, weekdayCN } from '../lib/date'
 import { scoreDiagnosis } from '../lib/trend'
-import { SKIN_TYPE_LABEL } from '../lib/labels'
+import { FEEL_OPTIONS, MOOD_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -38,10 +38,15 @@ export function Today({
 }) {
   const now = new Date()
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    const greeting = greetingMessage(profile, hasLLMConfig(loadLLMConfig()))
     const stored = loadChat()[log.date]
-    return stored && stored.length > 0
-      ? stored
-      : [greetingMessage(profile, hasLLMConfig(loadLLMConfig()))]
+    if (stored && stored.length > 0) {
+      // 只存了旧版问候语时换成新版三段式问候；已经聊过就保留原记录。
+      const onlyOldGreeting =
+        stored.length === 1 && stored[0].role === 'assistant' && stored[0].id === 'greeting'
+      return onlyOldGreeting ? [greeting] : stored
+    }
+    return [greeting]
   })
   const [typing, setTyping] = useState(false)
   const [config, setConfig] = useState<LLMConfig | null>(() => loadLLMConfig())
@@ -72,7 +77,7 @@ export function Today({
       markAiGreeting(log.date)
       setMessages((previous) =>
         previous.map((message) =>
-          message.id === 'greeting' ? { ...message, text } : message,
+          message.id === 'greeting-v2' ? { ...message, text } : message,
         ),
       )
     })()
@@ -198,6 +203,17 @@ export function Today({
   // 主动提醒由本地规则算出，没有配置 API Key 也照常显示。
   const reminder = useMemo(() => buildReminder(loadDiagnosisHistory()), [log.date])
 
+  // 点问候卡里的标签直接记进当天，再点一次取消。
+  const toggleTag = (field: 'feel' | 'mood', id: string) => {
+    const current = field === 'feel' ? log.feel ?? [] : log.mood ?? []
+    const next = current.includes(id)
+      ? current.filter((item) => item !== id)
+      : [...current, id]
+    onChange(field === 'feel' ? { feel: next } : { mood: next })
+  }
+  // 今天还没开口时，在问候下面给出可点的皮肤/心情标签。
+  const showGreetQuick = !typing && !messages.some((message) => message.role === 'user')
+
   return (
     <div className="chat-screen">
       <header className="chat-head">
@@ -294,6 +310,49 @@ export function Today({
               <span />
               <span />
               <span />
+            </div>
+          </div>
+        )}
+        {showGreetQuick && (
+          <div className="greet-quick">
+            <p className="greet-quick-title">点一下，直接记到今天</p>
+            <div className="greet-quick-group">
+              <span className="greet-quick-label">皮肤感受</span>
+              <div className="greet-quick-chips">
+                {FEEL_OPTIONS.map((option) => {
+                  const active = (log.feel ?? []).includes(option.id)
+                  return (
+                    <button
+                      type="button"
+                      key={option.id}
+                      className={`greet-chip${active ? ' active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => toggleTag('feel', option.id)}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="greet-quick-group">
+              <span className="greet-quick-label">心情</span>
+              <div className="greet-quick-chips">
+                {MOOD_OPTIONS.map((option) => {
+                  const active = (log.mood ?? []).includes(option.id)
+                  return (
+                    <button
+                      type="button"
+                      key={option.id}
+                      className={`greet-chip${active ? ' active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => toggleTag('mood', option.id)}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
         )}
