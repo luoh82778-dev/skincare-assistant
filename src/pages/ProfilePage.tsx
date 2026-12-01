@@ -2,8 +2,9 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import type { DayLog, SkinProfile } from '../types'
 import { RadarChart } from '../components/RadarChart'
 import { AccountSheet } from '../components/AccountSheet'
+import { ChatHistory } from '../components/ChatHistory'
 import { logout } from '../lib/auth'
-import { apiDeleteAccount, apiUploadAvatar } from '../lib/api'
+import { apiDeleteAccount, apiRegenerateRecovery, apiUploadAvatar } from '../lib/api'
 import { compressImage } from '../lib/vision'
 import { overallLabel, overallScore } from '../lib/profile'
 import { loadDiagnosisHistory, purgeUserData } from '../lib/storage'
@@ -45,9 +46,11 @@ export function ProfilePage({
       ? Math.round(dailyScores.reduce((sum, value) => sum + value, 0) / dailyScores.length)
       : overallScore(profile.scores)
   const [accountOpen, setAccountOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [recovering, setRecovering] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const handleReset = () => {
@@ -89,6 +92,23 @@ export function ProfilePage({
       setAvatarError(error instanceof Error ? error.message : '注销失败，稍后再试')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  // 给老账号补发/重置找回用的恢复码，成功后直接展示给用户保存。
+  const handleRegenerateRecovery = async () => {
+    if (!currentUser) return
+    const ok = window.confirm('生成新恢复码后，旧恢复码会立即失效。确定吗？')
+    if (!ok) return
+    setRecovering(true)
+    setAvatarError(null)
+    try {
+      const code = await apiRegenerateRecovery()
+      window.alert(`你的新恢复码：${code}\n请妥善保存，忘记密码时用它找回。`)
+    } catch (error) {
+      setAvatarError(error instanceof Error ? error.message : '生成失败，稍后再试')
+    } finally {
+      setRecovering(false)
     }
   }
 
@@ -164,6 +184,13 @@ export function ProfilePage({
               </div>
 
               <div className="account-actions">
+                <button
+                  type="button"
+                  className="ghost-sm-btn"
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  历史问答
+                </button>
                 <button
                   type="button"
                   className="ghost-sm-btn"
@@ -281,6 +308,16 @@ export function ProfilePage({
         {currentUser && (
           <button
             type="button"
+            className="ghost-wide-btn"
+            disabled={recovering}
+            onClick={() => void handleRegenerateRecovery()}
+          >
+            {recovering ? '生成中…' : '重置找回恢复码'}
+          </button>
+        )}
+        {currentUser && (
+          <button
+            type="button"
             className="ghost-wide-btn danger"
             disabled={deleting}
             onClick={() => void handleDeleteAccount()}
@@ -299,6 +336,8 @@ export function ProfilePage({
           return onAccountChanged(next)
         }}
       />
+
+      <ChatHistory open={historyOpen} onClose={() => setHistoryOpen(false)} />
     </div>
   )
 }

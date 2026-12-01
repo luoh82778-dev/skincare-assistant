@@ -170,7 +170,7 @@ function buildIntro(log: DayLog): string {
     return '先别急着补救。重口的一餐之后，今晚的重点是清洁、补水和少糖。'
   }
   if (hasAny(log.diet, ['milktea', 'sweet'])) {
-    return '甜饮会让血糖和出油都往上走，今晚把糖降下来就好。'
+    return '甜食会让血糖和出油都往上走，今晚把糖降下来就好。'
   }
   if (log.sleepHours > 0 && log.sleepHours < 6.5) {
     return '睡不够的时候，皮肤更容易暗沉、泛红，今晚先以修护为主。'
@@ -213,6 +213,12 @@ const SCENE_CLOSING: Record<SceneId, string> = {
   redness: '泛红退下去之前别急着恢复刷酸，稳定两三天再慢慢加回来。',
 }
 
+const EVIDENCE_TEXT: Record<Evidence, string> = {
+  共识: '皮肤科共识',
+  研究: '有研究支持',
+  经验: '经验建议',
+}
+
 export function composeReply(
   profile: SkinProfile,
   log: DayLog,
@@ -226,9 +232,11 @@ export function composeReply(
   const lead = scene ? SCENE_INTRO[scene] : buildIntro(log)
   const closing = scene ? SCENE_CLOSING[scene] : buildClosing(log)
   const numbered = steps.map((action, index) => `${index + 1}. ${action}`).join('\n')
+  const basis = evidence.map((item) => EVIDENCE_TEXT[item]).join(' + ') || '皮肤科共识'
+  const scope = `适合大多数${SKIN_TYPE_LABEL[profile.skinType]}的日常护理；如果已经出现明显刺痛、红肿或持续加重，别照做，建议看皮肤科。`
 
   return {
-    text: `${lead}\n\n${TYPE_TIP[profile.skinType]}可以按这个顺序来：\n${numbered}\n\n${closing}`,
+    text: `${lead}\n\n${TYPE_TIP[profile.skinType]}可以按这个顺序来：\n${numbered}\n\n${closing}\n\n依据：${basis}。${scope}`,
     evidence,
   }
 }

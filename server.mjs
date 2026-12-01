@@ -426,6 +426,22 @@ async function handleAuthReset(req, res) {
   sendJson(res, 200, { ok: true })
 }
 
+// 已登录用户重新生成恢复码（旧的立即失效），用于给老账号补上找回能力。
+async function handleAuthRegenerateRecovery(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+  const user = await requireAuth(req, res)
+  if (!user) return
+  const recoveryCode = generateRecoveryCode()
+  const recoverySalt = randomBytes(16).toString('hex')
+  const recoveryHash = hashPassword(normalizeRecoveryCode(recoveryCode), recoverySalt)
+  await dbRun('UPDATE users SET recovery_hash = ?, recovery_salt = ? WHERE id = ?', [
+    recoveryHash,
+    recoverySalt,
+    user.id,
+  ])
+  sendJson(res, 200, { recoveryCode })
+}
+
 // 注销账号：需登录 + 密码二次确认，删除账号与其全部数据。
 async function handleAuthDeleteAccount(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
@@ -824,6 +840,7 @@ const server = createServer((req, res) => {
   if (pathname === '/api/auth/login') return void handleAuthLogin(req, res)
   if (pathname === '/api/auth/reset') return void handleAuthReset(req, res)
   if (pathname === '/api/auth/delete') return void handleAuthDeleteAccount(req, res)
+  if (pathname === '/api/auth/recovery') return void handleAuthRegenerateRecovery(req, res)
   if (pathname === '/api/auth/logout') return void handleAuthLogout(req, res)
   if (pathname === '/api/auth/me') return void handleAuthMe(req, res)
 

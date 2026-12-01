@@ -1,5 +1,6 @@
 import type { ChatMessage, DayLog, LLMConfig, SkinProfile } from '../types'
 import { buildAdvice } from '../data/rules'
+import { SKIN_KNOWLEDGE } from '../data/knowledge'
 import {
   CONCERN_LABEL,
   DIET_OPTIONS,
@@ -12,14 +13,20 @@ import {
 } from './labels'
 
 const SYSTEM_PROMPT = `你是「小肤」，一个陪大学生记录皮肤状态的护肤生活助手。
-用户会告诉你今天吃了什么、睡得怎么样、皮肤有什么感受。你会收到肤质档案、当天记录和规则引擎给出的建议。
+用户会告诉你今天吃了什么、睡得怎么样、皮肤有什么感受。你会收到肤质档案、当天记录、规则引擎给出的建议和一份护肤知识。
 
 写作要求：
 1. 用中文口语，像朋友聊天，不要用 Markdown 标题或项目符号，步骤可以用「1. 2.」。
-2. 先接住用户的场景，再结合肤质解释，然后给出 2 到 3 个今天就能做的动作，最后提醒作息。
-3. 只能基于「规则建议」发挥，不要新增诊断、药物、品牌或疗效承诺，也不要编造用户没说的信息。
+2. 先接住用户的场景，再结合肤质解释，然后给出 2 到 3 个今天就能做的动作，每个动作后用括号标注依据（皮肤科共识 / 有研究支持 / 经验建议），最后用一句话说明适用和不适用的情况，例如「适合大多数混干皮日常；如果已经明显刺痛或持续加重，就别照着做，去看皮肤科」。
+3. 只能基于「今天的记录」「规则建议」「护肤知识」发挥，不要编造成分、药物、品牌或疗效承诺。
 4. 信息不足时，先用一句话追问，再给通用建议。
-5. 控制在 180 字以内，不要复述用户的原话。`
+5. 控制在 180 字以内，不要复述用户的原话。
+
+事实纪律（必须遵守，违反就是严重错误）：
+- 只能提到「今天的记录」里明确写出的内容。用户没有提到的食物、饮品、护肤产品、皮肤症状，一律不得提及，也不要替他假设。
+  例如：记录里只有「甜食」，就绝不能说「火锅」「奶茶」；记录里没有护肤项目，就绝不能说「你今天刷酸了」「你用了 A 醇」。
+- 不要用「你今天用了X」「你已经刷酸」这类断言用户经历的句式；不确定就换成「如果最近有在用……可以……」或者直接追问。
+- 拿不准的信息，宁可少说一句，也不要把猜测当成事实说出来。`
 
 const dietLabel = new Map(DIET_OPTIONS.map((item) => [item.id, item.label]))
 const skincareLabel = new Map(SKINCARE_OPTIONS.map((item) => [item.id, item.label]))
@@ -33,8 +40,8 @@ function labels(list: string[], map: Map<string, string>): string {
 function buildContext(profile: SkinProfile, log: DayLog): string {
   const concerns = profile.concerns.map((item) => CONCERN_LABEL[item]).join('、') || '暂无'
   const scores = SCORE_ROWS.map((row) => `${row.label} ${profile.scores[row.key]}`).join('，')
-  const sleep = log.sleepHours > 0 ? `${log.sleepHours} 小时` : '未提到'
-  const exercise = log.exercise ? '有运动' : '未提到'
+  const sleep = log.sleepHours > 0 ? `${log.sleepHours} 小时` : '用户今天没有提到'
+  const exercise = log.exercise ? '有运动' : '用户今天没有提到'
 
   const advice = buildAdvice(profile, log)
     .slice(0, 2)
@@ -44,8 +51,11 @@ function buildContext(profile: SkinProfile, log: DayLog): string {
   return `【肤质档案】${SKIN_TYPE_LABEL[profile.skinType]}，${SENSITIVITY_LABEL[profile.sensitivity]}；主要关注：${concerns}
 【皮肤参数】${scores}
 【今天的记录】饮食：${labels(log.diet, dietLabel)}；心情：${labels(log.mood ?? [], moodLabel)}；睡眠：${sleep}；运动：${exercise}；护肤：${labels(log.skincare, skincareLabel)}；皮肤感受：${labels(log.feel, feelLabel)}
+（以上记录里没有提到的项目，不要提及，也不要猜测用户做过。）
 【规则建议】
-${advice}`
+${advice}
+【护肤知识】
+${SKIN_KNOWLEDGE}`
 }
 
 function clean(text: string): string {

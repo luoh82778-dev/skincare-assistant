@@ -61,6 +61,12 @@ export async function apiDeleteAccount(password: string): Promise<void> {
   if (!res.ok) throw new Error(await parseError(res))
 }
 
+export async function apiRegenerateRecovery(): Promise<string> {
+  const res = await fetch('/api/auth/recovery', { method: 'POST' })
+  if (!res.ok) throw new Error(await parseError(res))
+  return ((await res.json()) as { recoveryCode: string }).recoveryCode
+}
+
 export async function apiLogin(name: string, password: string): Promise<ApiUser> {
   const res = await fetch('/api/auth/login', {
     method: 'POST',
