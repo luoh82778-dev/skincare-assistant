@@ -21,7 +21,7 @@ import {
 } from '../lib/storage'
 import { formatCN, keyToDate, weekdayCN } from '../lib/date'
 import { scoreDiagnosis } from '../lib/trend'
-import { FEEL_OPTIONS, MOOD_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
+import { MOOD_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -203,13 +203,13 @@ export function Today({
   // 主动提醒由本地规则算出，没有配置 API Key 也照常显示。
   const reminder = useMemo(() => buildReminder(loadDiagnosisHistory()), [log.date])
 
-  // 点问候卡里的标签直接记进当天，再点一次取消。
-  const toggleTag = (field: 'feel' | 'mood', id: string) => {
-    const current = field === 'feel' ? log.feel ?? [] : log.mood ?? []
+  // 点心情标签直接记进当天，再点一次取消。
+  const toggleMood = (id: string) => {
+    const current = log.mood ?? []
     const next = current.includes(id)
       ? current.filter((item) => item !== id)
       : [...current, id]
-    onChange(field === 'feel' ? { feel: next } : { mood: next })
+    onChange({ mood: next })
   }
   // 今天还没开口时，在问候下面给出可点的皮肤/心情标签。
   const showGreetQuick = !typing && !messages.some((message) => message.role === 'user')
@@ -315,44 +315,22 @@ export function Today({
         )}
         {showGreetQuick && (
           <div className="greet-quick">
-            <p className="greet-quick-title">点一下，直接记到今天</p>
-            <div className="greet-quick-group">
-              <span className="greet-quick-label">皮肤感受</span>
-              <div className="greet-quick-chips">
-                {FEEL_OPTIONS.map((option) => {
-                  const active = (log.feel ?? []).includes(option.id)
-                  return (
-                    <button
-                      type="button"
-                      key={option.id}
-                      className={`greet-chip${active ? ' active' : ''}`}
-                      aria-pressed={active}
-                      onClick={() => toggleTag('feel', option.id)}
-                    >
-                      {option.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="greet-quick-group">
-              <span className="greet-quick-label">心情</span>
-              <div className="greet-quick-chips">
-                {MOOD_OPTIONS.map((option) => {
-                  const active = (log.mood ?? []).includes(option.id)
-                  return (
-                    <button
-                      type="button"
-                      key={option.id}
-                      className={`greet-chip${active ? ' active' : ''}`}
-                      aria-pressed={active}
-                      onClick={() => toggleTag('mood', option.id)}
-                    >
-                      {option.label}
-                    </button>
-                  )
-                })}
-              </div>
+            <p className="greet-quick-title">点一下，把心情记到今天</p>
+            <div className="greet-quick-chips">
+              {MOOD_OPTIONS.map((option) => {
+                const active = (log.mood ?? []).includes(option.id)
+                return (
+                  <button
+                    type="button"
+                    key={option.id}
+                    className={`greet-chip${active ? ' active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => toggleMood(option.id)}
+                  >
+                    {option.label}
+                  </button>
+                )
+              })}
             </div>
           </div>
         )}
