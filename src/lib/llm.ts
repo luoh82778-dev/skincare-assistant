@@ -169,9 +169,9 @@ export async function askGreeting(params: {
   const skin = SKIN_TYPE_LABEL[params.profile.skinType]
   const system = `你是「小肤」，用户的护肤生活小助手。用户刚打开应用，你要主动打一声招呼。
 要求：
-1. 先说一句问候，再问今天皮肤感觉怎么样（可以举出油、紧绷、泛红这类词），最后问今天心情如何。
-2. 结合用户是${skin}的肤质，语气像朋友聊天。
-3. 一句话，不超过 70 字，中文口语。
+1. 先说一句问候，再问今天心情如何。
+2. 语气像朋友聊天，可以自然提到你在，随时能帮他看吃喝和护肤。
+3. 一句话，不超过 60 字，中文口语。
 4. 只输出这一句话，不要 Markdown、不要项目符号、不要换行、不要给建议清单。`
 
   return postChat(

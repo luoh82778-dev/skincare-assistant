@@ -43,7 +43,9 @@ export function Today({
     if (stored && stored.length > 0) {
       // 只存了旧版问候语时换成新版三段式问候；已经聊过就保留原记录。
       const onlyOldGreeting =
-        stored.length === 1 && stored[0].role === 'assistant' && stored[0].id === 'greeting'
+        stored.length === 1 &&
+        stored[0].role === 'assistant' &&
+        stored[0].id.startsWith('greeting')
       return onlyOldGreeting ? [greeting] : stored
     }
     return [greeting]
@@ -77,7 +79,7 @@ export function Today({
       markAiGreeting(log.date)
       setMessages((previous) =>
         previous.map((message) =>
-          message.id === 'greeting-v2' ? { ...message, text } : message,
+          message.id === 'greeting-v3' ? { ...message, text } : message,
         ),
       )
     })()

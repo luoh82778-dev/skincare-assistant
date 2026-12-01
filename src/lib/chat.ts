@@ -245,9 +245,9 @@ export function greetingMessage(profile: SkinProfile, canType = false): ChatMess
   const hint = canType ? '也可以直接输入告诉我。' : '点下面的标签就能记。'
 
   return {
-    // 加版本号，保证旧版本存下的问候语能在打开时刷新成新版三段式问候。
-    id: 'greeting-v2',
+    // 加版本号，保证旧版本存下的问候语能在打开时刷新成新版问候。
+    id: 'greeting-v3',
     role: 'assistant',
-    text: `${greetingByHour(new Date().getHours())}，我是小肤。今天皮肤感觉怎么样，有没有出油、紧绷或泛红？今天心情又如何？${hint}我会结合你是${SKIN_TYPE_LABEL[profile.skinType]}的肤质，帮你看今天的重点。`,
+    text: `${greetingByHour(new Date().getHours())}，我是小肤。今天心情怎么样？${hint}我会结合你是${SKIN_TYPE_LABEL[profile.skinType]}的肤质，随时帮你看看吃什么、怎么护肤。`,
   }
 }
