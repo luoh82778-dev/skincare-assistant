@@ -116,9 +116,7 @@ export function HistoryDrawer({
                       <>
                         <p className="history-msg assistant">{pair.answer.text}</p>
                         {pair.answer.evidence && pair.answer.evidence.length > 0 && (
-                          <p className="history-evidence">
-                            依据 · {pair.answer.evidence.join(' + ')}
-                          </p>
+                          <p className="history-evidence">参考权威指南 · 通用建议，不替代就医</p>
                         )}
                       </>
                     ) : (

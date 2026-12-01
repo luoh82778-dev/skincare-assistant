@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import type { ChatMessage, DayLog, Evidence, LLMConfig, SceneId, SkinProfile } from '../types'
+import type { ChatMessage, DayLog, LLMConfig, SceneId, SkinProfile } from '../types'
 import { composeReply, greetingMessage, mergeLog, parseMessage, parseMentions } from '../lib/chat'
 import { askGreeting, askLLM, hasLLMConfig } from '../lib/llm'
 import { AISettings } from '../components/AISettings'
@@ -22,12 +22,6 @@ import {
 import { formatCN, keyToDate, weekdayCN } from '../lib/date'
 import { scoreDiagnosis } from '../lib/trend'
 import { SKIN_TYPE_LABEL } from '../lib/labels'
-
-const EVIDENCE_TEXT: Record<Evidence, string> = {
-  共识: '皮肤科共识',
-  研究: '有研究支持',
-  经验: '经验建议',
-}
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -287,10 +281,7 @@ export function Today({
               <div className="bubble assistant">
                 <p className="msg-text">{message.text}</p>
                 {message.evidence && message.evidence.length > 0 && (
-                  <p className="msg-evidence">
-                    依据 · {message.evidence.map((item) => EVIDENCE_TEXT[item]).join(' + ')}
-                    {' '}· 通用建议，不替代就医
-                  </p>
+                  <p className="msg-evidence">参考权威指南 · 通用建议，不替代就医</p>
                 )}
               </div>
             </div>
