@@ -60,7 +60,8 @@ export interface ImageQuality {
   brightness: number
   sharpness: number
   faceRatio: number
-  // 必须重拍才能继续：没人脸、太暗、太糊、皮肤像素不足。
+  blockiness: number
+  // 必须重拍才能继续：没人脸、太暗、太糊、像素化、皮肤像素不足。
   blockers: string[]
   // 不阻断，只提醒：脸偏小、略暗、清晰度一般。
   warnings: string[]
@@ -108,6 +109,51 @@ function centerRect(w: number, h: number, scale: number): Rect {
   }
 }
 
+// 马赛克 / 像素化检测：真实照片的灰度梯度是均匀分布的，
+// 而马赛克的强边缘几乎都集中在块边界（固定间隔的行/列）上。
+// 对若干候选块尺寸算「块边界梯度占比」，占比越高说明像素化越严重。
+// 拉普拉斯方差会把马赛克误判成清晰，所以必须单独拦这一项。
+function blockinessScore(
+  gray: Float32Array,
+  w: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): number {
+  const sizes = [6, 8, 10, 12, 16]
+  let bestRatio = 0
+  for (const B of sizes) {
+    let boundary = 0
+    let total = 0
+    for (let y = y0; y < y1; y += 1) {
+      const rowBoundary = y % B === 0
+      for (let x = x0 + 1; x < x1; x += 1) {
+        const p = y * w + x
+        const dh = Math.abs(gray[p] - gray[p - 1])
+        total += dh
+        if (rowBoundary) boundary += dh
+      }
+    }
+    for (let x = x0; x < x1; x += 1) {
+      const colBoundary = x % B === 0
+      for (let y = y0 + 1; y < y1; y += 1) {
+        const p = y * w + x
+        const dv = Math.abs(gray[p] - gray[p - w])
+        total += dv
+        if (colBoundary) boundary += dv
+      }
+    }
+    // 纹理太少的画面（过暗/过糊）不参与判断，避免误报。
+    if (total < 80) continue
+    // 均匀分布时边界梯度约占 1/B；像素化时趋近 1。
+    const ratio = (B * boundary) / total
+    if (ratio > bestRatio) bestRatio = ratio
+  }
+  // ratio 1 → 0 分，ratio 4 → 100 分。
+  return Math.max(0, Math.min(100, Math.round(((bestRatio - 1) / 3) * 100)))
+}
+
 export async function analyzeSkinPhoto(dataUrl: string): Promise<SkinAnalysis> {
   const img = await loadImage(dataUrl)
 
@@ -131,6 +177,7 @@ export async function analyzeSkinPhoto(dataUrl: string): Promise<SkinAnalysis> {
         brightness: 0,
         sharpness: 0,
         faceRatio: 0,
+        blockiness: 0,
         blockers: ['浏览器无法读取这张图片，换一张 jpg/png 再试'],
         warnings: [],
         ok: false,
@@ -203,6 +250,8 @@ export async function analyzeSkinPhoto(dataUrl: string): Promise<SkinAnalysis> {
   const lapVar = lapCount > 0 ? lapSqSum / lapCount - lapMean * lapMean : 0
   // 用对数映射压到 0-100，避免个别噪点把数值拉爆。
   const sharpness = Math.max(0, Math.min(100, Math.round(Math.log10(1 + Math.max(0, lapVar)) * 30)))
+  // 马赛克 / 像素化检测：拉普拉斯会把马赛克误判成清晰，这里单独拦。
+  const blockiness = blockinessScore(gray, w, x0, y0, x1, y1)
 
   const brightness = count > 0 ? sumL / count : grayCount > 0 ? (graySum / grayCount) * (100 / 255) : 0
   const faceRatio = faceBox ? (faceBox.width * faceBox.height) / (img.width * img.height) * 100 : 0
@@ -253,6 +302,11 @@ export async function analyzeSkinPhoto(dataUrl: string): Promise<SkinAnalysis> {
   } else if (sharpness < 15) {
     warnings.push('清晰度一般，尽量拿稳手机再拍')
   }
+  if (blockiness > 50) {
+    blockers.push('照片打了马赛克或像素化严重，没法分析真实皮肤，请用原图拍摄')
+  } else if (blockiness > 32) {
+    warnings.push('画面有明显像素块，用未经压缩的原图会更准')
+  }
 
   return {
     metrics,
@@ -261,6 +315,7 @@ export async function analyzeSkinPhoto(dataUrl: string): Promise<SkinAnalysis> {
       brightness: Math.round(brightness * 10) / 10,
       sharpness,
       faceRatio: Math.round(faceRatio * 10) / 10,
+      blockiness,
       blockers,
       warnings,
       ok: blockers.length === 0 && metrics !== null,
