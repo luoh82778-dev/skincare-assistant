@@ -2,7 +2,6 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import type { DayLog, SkinProfile } from '../types'
 import { RadarChart } from '../components/RadarChart'
 import { AccountSheet } from '../components/AccountSheet'
-import { ChatHistory } from '../components/ChatHistory'
 import { logout } from '../lib/auth'
 import { apiDeleteAccount, apiRegenerateRecovery, apiUploadAvatar } from '../lib/api'
 import { compressImage } from '../lib/vision'
@@ -46,7 +45,6 @@ export function ProfilePage({
       ? Math.round(dailyScores.reduce((sum, value) => sum + value, 0) / dailyScores.length)
       : overallScore(profile.scores)
   const [accountOpen, setAccountOpen] = useState(false)
-  const [historyOpen, setHistoryOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -184,13 +182,6 @@ export function ProfilePage({
               </div>
 
               <div className="account-actions">
-                <button
-                  type="button"
-                  className="ghost-sm-btn"
-                  onClick={() => setHistoryOpen(true)}
-                >
-                  历史问答
-                </button>
                 <button
                   type="button"
                   className="ghost-sm-btn"
@@ -337,7 +328,6 @@ export function ProfilePage({
         }}
       />
 
-      <ChatHistory open={historyOpen} onClose={() => setHistoryOpen(false)} />
     </div>
   )
 }

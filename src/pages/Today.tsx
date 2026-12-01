@@ -3,6 +3,7 @@ import type { ChatMessage, DayLog, Evidence, LLMConfig, SceneId, SkinProfile } f
 import { composeReply, greetingMessage, mergeLog, parseMessage, parseMentions } from '../lib/chat'
 import { askGreeting, askLLM, hasLLMConfig } from '../lib/llm'
 import { AISettings } from '../components/AISettings'
+import { HistoryDrawer } from '../components/ChatHistory'
 import { QuickLog } from '../components/QuickLog'
 import { SCENARIOS, type Scenario } from '../data/scenarios'
 import { buildReminder } from '../lib/insight'
@@ -52,6 +53,7 @@ export function Today({
   const [notice, setNotice] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [quickOpen, setQuickOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -168,7 +170,26 @@ export function Today({
   return (
     <div className="chat-screen">
       <header className="chat-head">
-        <div>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="历史对话"
+          onClick={() => setHistoryOpen(true)}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div className="chat-title">
           <p className="eyebrow">
             {formatCN(now)} · {weekdayCN(now)}
           </p>
@@ -320,6 +341,8 @@ export function Today({
           setQuickOpen(false)
         }}
       />
+
+      <HistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} />
     </div>
   )
 }
