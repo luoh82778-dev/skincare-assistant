@@ -1,26 +1,71 @@
 import { useMemo, useState } from 'react'
 import type { ChatMessage } from '../types'
-import { loadChat } from '../lib/storage'
+import { loadChat, saveChat } from '../lib/storage'
 import { formatCN, keyToDate, todayKey } from '../lib/date'
 
-// 历史对话抽屉：从左侧滑出，按日期列出每天和小肤的聊天，点进去查看完整内容。
-export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [selected, setSelected] = useState<string | null>(null)
+interface QaPair {
+  id: string
+  date: string
+  index: number
+  question: ChatMessage
+  answer?: ChatMessage
+}
 
-  const days = useMemo(() => {
-    if (!open) return [] as { key: string; messages: ChatMessage[] }[]
+// 历史对话抽屉：把每天的问答拆成一条条记录平铺展示，每条都能单独删除。
+export function HistoryDrawer({
+  open,
+  onClose,
+  onChanged,
+}: {
+  open: boolean
+  onClose: () => void
+  onChanged?: () => void
+}) {
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [version, setVersion] = useState(0)
+
+  const pairs = useMemo(() => {
+    if (!open) return [] as QaPair[]
     const chat = loadChat()
-    return Object.entries(chat)
-      .map(([key, messages]) => ({ key, messages: messages ?? [] }))
-      .filter((day) => day.messages.some((message) => message.role === 'user'))
-      .sort((a, b) => (a.key < b.key ? 1 : -1))
-  }, [open])
+    const list: QaPair[] = []
+    for (const [date, messages] of Object.entries(chat)) {
+      messages.forEach((message, index) => {
+        if (message.role !== 'user') return
+        const next = messages[index + 1]
+        list.push({
+          id: `${date}-${message.id}`,
+          date,
+          index,
+          question: message,
+          answer: next && next.role === 'assistant' ? next : undefined,
+        })
+      })
+    }
+    // 日期倒序；同一天里最新的问答排前面。
+    list.sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1
+      return b.index - a.index
+    })
+    return list
+    // version 用于删除后强制重新读取本地存储。
+  }, [open, version])
 
   if (!open) return null
   const today = todayKey()
-  const current = days.find((day) => day.key === selected) ?? null
-
   const dayLabel = (key: string) => (key === today ? '今天' : formatCN(keyToDate(key)))
+
+  const removePair = (pair: QaPair) => {
+    if (!window.confirm('删除这条对话？删除后无法恢复。')) return
+    const chat = loadChat()
+    const list = (chat[pair.date] ?? []).filter(
+      (message) => message.id !== pair.question.id && message.id !== pair.answer?.id,
+    )
+    if (list.some((message) => message.role === 'user')) chat[pair.date] = list
+    else delete chat[pair.date]
+    saveChat(chat)
+    setVersion((value) => value + 1)
+    onChanged?.()
+  }
 
   return (
     <div className="history-overlay" onClick={onClose} role="presentation">
@@ -32,54 +77,59 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
         onClick={(event) => event.stopPropagation()}
       >
         <div className="history-drawer-head">
-          {current ? (
-            <button type="button" className="history-back" onClick={() => setSelected(null)}>
-              ← 返回
-            </button>
-          ) : (
-            <h2>历史对话</h2>
-          )}
+          <h2>历史对话</h2>
           <button type="button" className="sheet-close" onClick={onClose} aria-label="关闭">
             ×
           </button>
         </div>
 
-        {current ? (
-          <div className="history-detail">
-            <p className="history-detail-date">{dayLabel(current.key)}</p>
-            <div className="history-msgs">
-              {current.messages
-                .filter((message) => message.id !== 'greeting')
-                .map((message) => (
-                  <div className={`history-msg ${message.role}`} key={message.id}>
-                    <span className="history-role">{message.role === 'user' ? '我' : '小肤'}</span>
-                    <p>{message.text}</p>
+        <div className="history-list">
+          {pairs.length === 0 && (
+            <p className="history-empty">还没有聊天记录，先跟小肤说句话吧。</p>
+          )}
+          {pairs.map((pair) => {
+            const isOpen = expanded === pair.id
+            return (
+              <div className={`history-item${isOpen ? ' open' : ''}`} key={pair.id}>
+                <div className="history-item-row">
+                  <button
+                    type="button"
+                    className="history-item-main"
+                    onClick={() => setExpanded(isOpen ? null : pair.id)}
+                  >
+                    <span className="history-item-date">{dayLabel(pair.date)}</span>
+                    <span className="history-item-text">{pair.question.text}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="history-item-del"
+                    aria-label="删除这条对话"
+                    onClick={() => removePair(pair)}
+                  >
+                    删除
+                  </button>
+                </div>
+                {isOpen && (
+                  <div className="history-item-body">
+                    <p className="history-msg user">{pair.question.text}</p>
+                    {pair.answer ? (
+                      <>
+                        <p className="history-msg assistant">{pair.answer.text}</p>
+                        {pair.answer.evidence && pair.answer.evidence.length > 0 && (
+                          <p className="history-evidence">
+                            依据 · {pair.answer.evidence.join(' + ')}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="history-msg assistant">（这条还没有回复）</p>
+                    )}
                   </div>
-                ))}
-            </div>
-          </div>
-        ) : (
-          <div className="history-list">
-            {days.length === 0 && (
-              <p className="history-empty">还没有聊天记录，先跟小肤说句话吧。</p>
-            )}
-            {days.map((day) => {
-              const list = day.messages.filter((message) => message.id !== 'greeting')
-              const firstUser = list.find((message) => message.role === 'user')
-              return (
-                <button
-                  type="button"
-                  className="history-item"
-                  key={day.key}
-                  onClick={() => setSelected(day.key)}
-                >
-                  <span className="history-item-date">{dayLabel(day.key)}</span>
-                  <span className="history-item-text">{firstUser?.text ?? '（无内容）'}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
+                )}
+              </div>
+            )
+          })}
+        </div>
       </aside>
     </div>
   )

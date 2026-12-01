@@ -379,7 +379,18 @@ export function Today({
         }}
       />
 
-      <HistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} />
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        onChanged={() => {
+          const stored = loadChat()[log.date]
+          setMessages(
+            stored && stored.length > 0
+              ? stored
+              : [greetingMessage(profile, hasLLMConfig(config))],
+          )
+        }}
+      />
     </div>
   )
 }

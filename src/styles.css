@@ -1476,49 +1476,95 @@ input[type="range"] {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   overflow-y: auto;
 }
 
 .history-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.history-item-row {
   display: flex;
+  align-items: stretch;
+}
+
+.history-item-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
   gap: 3px;
   padding: 10px 12px;
   border: none;
-  border-radius: 12px;
   background: none;
   text-align: left;
   cursor: pointer;
 }
 
-.history-item:active {
-  background: var(--surface-soft);
-}
-
 .history-item-date {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .history-item-text {
   overflow: hidden;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--muted);
+  font-size: 13px;
+  color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.history-detail {
-  flex: 1;
-  overflow-y: auto;
+.history-item-del {
+  flex: none;
+  padding: 0 12px;
+  border: none;
+  border-left: 1px solid var(--line);
+  background: none;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--clay);
+  cursor: pointer;
 }
 
-.history-detail-date {
-  margin-bottom: 10px;
+.history-item-del:active {
+  background: var(--clay-soft);
+}
+
+.history-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+}
+
+.history-msg {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
   font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.history-msg.user {
+  background: var(--sage-soft);
+  color: var(--sage-dark);
+}
+
+.history-msg.assistant {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.history-evidence {
+  margin: 0;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -1528,38 +1574,6 @@ input[type="range"] {
   line-height: 1.7;
   color: var(--muted);
   text-align: center;
-}
-
-.history-msgs {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.history-msg {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.history-role {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.history-msg p {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--surface-soft);
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--text);
-  white-space: pre-wrap;
-}
-
-.history-msg.user p {
-  background: var(--sage-soft);
-  color: var(--sage-dark);
 }
 
 .preset-row {
