@@ -644,7 +644,8 @@ async function handleChat(req, res) {
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.6,
+        // 温度调低，减少自由发挥和编造，措辞更稳、更像专业建议。
+        temperature: 0.35,
         max_tokens: 500,
       }),
       signal: AbortSignal.timeout(20000),

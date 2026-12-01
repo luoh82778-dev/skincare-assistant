@@ -6,7 +6,7 @@ import { AISettings } from '../components/AISettings'
 import { HistoryDrawer } from '../components/ChatHistory'
 import { QuickLog } from '../components/QuickLog'
 import { SCENARIOS, type Scenario } from '../data/scenarios'
-import { buildReminder } from '../lib/insight'
+import { buildReminder, buildAttribution } from '../lib/insight'
 import {
   addMentions,
   clearLLMConfig,
@@ -14,11 +14,13 @@ import {
   loadChat,
   loadDiagnosisHistory,
   loadLLMConfig,
+  loadLogs,
   markAiGreeting,
   saveChat,
   saveLLMConfig,
 } from '../lib/storage'
-import { formatCN, weekdayCN } from '../lib/date'
+import { formatCN, keyToDate, weekdayCN } from '../lib/date'
+import { scoreDiagnosis } from '../lib/trend'
 import { SKIN_TYPE_LABEL } from '../lib/labels'
 
 const EVIDENCE_TEXT: Record<Evidence, string> = {
@@ -98,6 +100,40 @@ export function Today({
     setNotice(null)
   }
 
+  // 把最近的测肤结果和习惯归因整理成一段话，让模型能用「你自己的数据」说话。
+  const buildHistoryBrief = (): string => {
+    const history = loadDiagnosisHistory()
+    const logs = loadLogs()
+    const attribution = buildAttribution(history, logs)
+    const parts: string[] = []
+
+    if (attribution.items.length > 0) {
+      parts.push(
+        '习惯与次日变化：' +
+          attribution.items
+            .map(
+              (item) =>
+                `${item.label}出现 ${item.samples} 次、次日平均${item.avgDelta > 0 ? '高' : '低'} ${Math.abs(item.avgDelta)} 分`,
+            )
+            .join('；'),
+      )
+    }
+
+    const keys = Object.keys(history).sort().slice(-3)
+    if (keys.length > 0) {
+      parts.push(
+        '最近测肤：' +
+          keys.map((key) => `${formatCN(keyToDate(key))} ${scoreDiagnosis(history[key])} 分`).join('，'),
+      )
+    }
+
+    if (attribution.recordedDays > 0) {
+      parts.push(`近 14 天有 ${attribution.recordedDays} 天有记录`)
+    }
+
+    return parts.join('。')
+  }
+
   const send = (raw: string, scene?: SceneId) => {
     const text = raw.trim()
     if (!text || typing) return
@@ -129,6 +165,7 @@ export function Today({
           profile,
           log: merged,
           config,
+          historyBrief: buildHistoryBrief(),
         })
         if (!aiText) {
           setNotice('AI 请求失败，已切换成本地示例回复。可以检查一下 AI 设置。')
