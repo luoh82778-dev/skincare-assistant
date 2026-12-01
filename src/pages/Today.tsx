@@ -281,7 +281,7 @@ export function Today({
               <div className="bubble assistant">
                 <p className="msg-text">{message.text}</p>
                 {message.evidence && message.evidence.length > 0 && (
-                  <p className="msg-evidence">参考权威指南 · 通用建议，不替代就医</p>
+                  <p className="msg-evidence">通用建议，不替代就医</p>
                 )}
               </div>
             </div>
