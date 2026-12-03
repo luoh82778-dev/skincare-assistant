@@ -2446,8 +2446,8 @@ input[type="range"] {
 }
 
 .today-reminder.remind {
-  border-color: rgba(74, 124, 138, 0.35);
-  background: rgba(74, 124, 138, 0.08);
+  border-color: rgba(74, 124, 138, 0.18);
+  background: rgba(74, 124, 138, 0.04);
 }
 
 .today-reminder-title {
