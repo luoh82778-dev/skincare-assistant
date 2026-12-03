@@ -2445,6 +2445,11 @@ input[type="range"] {
   background: rgba(178, 106, 86, 0.1);
 }
 
+.today-reminder.remind {
+  border-color: rgba(74, 124, 138, 0.35);
+  background: rgba(74, 124, 138, 0.08);
+}
+
 .today-reminder-title {
   font-size: 13px;
   font-weight: 600;

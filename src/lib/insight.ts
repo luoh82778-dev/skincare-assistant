@@ -1,5 +1,5 @@
 import type { DayLog, SkinDiagnosis } from '../types'
-import { keyToDate, lastNDays } from './date'
+import { keyToDate, lastNDays, todayKey } from './date'
 import { diffIssues, scoreDiagnosis } from './trend'
 
 // 归因全部在本地计算，不依赖大模型：先看某天有没有这个行为，再看第二天的分数变化。
@@ -16,7 +16,7 @@ export interface AttributionResult {
 }
 
 export interface Reminder {
-  tone: 'worse' | 'better'
+  tone: 'worse' | 'better' | 'remind'
   title: string
   text: string
 }
@@ -116,6 +116,16 @@ const FALLBACK_ACTION = '今晚先做基础清洁和保湿，别叠功效。'
 
 // 今日页的主动提醒：比较最近两次测肤结果，按检测到的问题给出动作。
 export function buildReminder(history: Record<string, SkinDiagnosis>): Reminder | null {
+  // 今天还没测肤：不展示「比昨天好了一点」这类前天→昨天的对比，放到今天看不真实；
+  // 直接提醒去测今天的肤。测过今天之后，下面的当天对比才会生效。
+  if (!history[todayKey()]) {
+    return {
+      tone: 'remind',
+      title: '今天还没有测肤',
+      text: '快去试试吧，看看今天皮肤状态怎么样。',
+    }
+  }
+
   const points = lastNDays(7)
     .filter((key) => history[key])
     .map((key) => ({ key, diagnosis: history[key], score: scoreDiagnosis(history[key]) }))
