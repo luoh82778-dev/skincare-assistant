@@ -50,6 +50,9 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   evidence?: Evidence[]
+  // 用户随消息发送的照片（压缩后的 data URL）。会随聊天记录保存，
+  // 但超出存储预算时，较早的照片会退化成文字，避免撑爆本地存储和云端快照。
+  image?: string
 }
 
 export interface LLMConfig {
@@ -85,4 +88,13 @@ export interface SkinDiagnosis {
   suggestion: string
   detectedAt: string
   metrics?: SkinMetrics
+  // 模型对拍摄条件的判断：戴眼镜、光线类型会直接影响数值，用于拦截重拍或降级成参考分。
+  shooting?: ShootingCondition
+}
+
+export type ShootingLighting = 'natural' | 'indoor' | 'warm' | 'dim' | 'strong' | 'unknown'
+
+export interface ShootingCondition {
+  glasses: boolean
+  lighting: ShootingLighting
 }

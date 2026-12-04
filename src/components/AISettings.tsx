@@ -153,6 +153,10 @@ export function AISettings({
         </label>
 
         <p className="sheet-tip">
+          聊天里发照片需要模型支持图片输入（如 doubao-seed-1.6、gpt-4o）；选了不支持的模型会只回文字。
+        </p>
+
+        <p className="sheet-tip">
           请求会经本项目代理转发到你填写的接口，代理不保存 Key，但仍建议使用额度有限、可随时吊销的 Key；公共电脑上请勿勾选「记住这台设备」。
         </p>
 

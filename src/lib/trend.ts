@@ -10,6 +10,13 @@ function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)))
 }
 
+// 非自然光（室内灯、暖光、偏暗、强光）会让 ITA°、泛红整体偏移，
+// 这种条件下的绝对分只能当趋势参考，最高按 85 计，避免给出虚高的分数。
+export function isReferenceShooting(diagnosis: SkinDiagnosis): boolean {
+  const lighting = diagnosis.shooting?.lighting
+  return Boolean(lighting && lighting !== 'natural' && lighting !== 'unknown')
+}
+
 export function scoreDiagnosis(diagnosis: SkinDiagnosis): number {
   const penalty = diagnosis.issues.reduce(
     (sum, issue) => sum + (SEVERITY_WEIGHT[issue.severity] ?? 10),
@@ -17,7 +24,8 @@ export function scoreDiagnosis(diagnosis: SkinDiagnosis): number {
   )
   // 问题数量多说明整体状况更复杂，每个额外问题再扣 2 分。
   const spread = Math.max(0, diagnosis.issues.length - 1) * 2
-  return clampScore(100 - penalty - spread)
+  const score = clampScore(100 - penalty - spread)
+  return isReferenceShooting(diagnosis) ? Math.min(score, 85) : score
 }
 
 export function compareScore(current: number, previous: number): TrendDir {

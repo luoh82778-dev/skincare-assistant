@@ -29,6 +29,7 @@ const SYSTEM_PROMPT = `你是「小肤」，一个陪大学生记录皮肤状态
 - 「个人近况」是用户自己的历史数据，可以引用它来增强说服力，要说明是「你之前」或「最近几次」。
 - 不要用「你今天用了X」「你已经刷酸」这类断言用户经历的句式；不确定就换成「如果最近有在用……可以……」或者直接追问。
 - 拿不准的信息，宁可少说一句，也不要把猜测当成事实说出来。
+- 用户发了照片时，只根据照片里能看清的内容回答；看不清的地方直接说「照片里看不清」，不要猜，也不要因为发了照片就假设皮肤有问题。
 
 【示范一】
 用户：今天吃了比较甜口的菜。
@@ -92,8 +93,18 @@ export function hasLLMConfig(config: LLMConfig | null): config is LLMConfig {
   return Boolean(config && config.baseUrl.trim() && config.model.trim() && config.apiKey.trim())
 }
 
+// OpenAI 兼容接口的多模态消息：纯文字用字符串，带照片时用 content 分片数组。
+type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
+interface PayloadMessage {
+  role: string
+  content: string | ContentPart[]
+}
+
 async function postChat(
-  messages: { role: string; content: string }[],
+  messages: PayloadMessage[],
   config: LLMConfig,
   timeout = 15000,
 ): Promise<string | null> {
@@ -129,6 +140,7 @@ async function postChat(
 export async function askLLM(params: {
   history: ChatMessage[]
   userText: string
+  image?: string | null
   profile: SkinProfile
   log: DayLog
   config: LLMConfig
@@ -139,7 +151,14 @@ export async function askLLM(params: {
     .slice(-6)
     .map((message) => ({ role: message.role, content: message.text }))
 
-  const messages = [
+  const userContent: string | ContentPart[] = params.image
+    ? [
+        { type: 'text', text: params.userText },
+        { type: 'image_url', image_url: { url: params.image } },
+      ]
+    : params.userText
+
+  const messages: PayloadMessage[] = [
     {
       role: 'system',
       content: `${SYSTEM_PROMPT}\n\n【本次上下文】\n${buildContext(
@@ -149,7 +168,7 @@ export async function askLLM(params: {
       )}`,
     },
     ...history,
-    { role: 'user', content: params.userText },
+    { role: 'user', content: userContent },
   ]
 
   return postChat(messages, params.config)

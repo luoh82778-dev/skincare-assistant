@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { ChatMessage, DayLog, LLMConfig, SceneId, SkinProfile } from '../types'
 import { composeReply, greetingMessage, mergeLog, parseMessage, parseMentions } from '../lib/chat'
 import { askGreeting, askLLM, hasLLMConfig } from '../lib/llm'
@@ -23,6 +23,8 @@ import {
 import { formatCN, keyToDate, weekdayCN } from '../lib/date'
 import { scoreDiagnosis } from '../lib/trend'
 import { MOOD_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
+import { compressImage } from '../lib/vision'
+import { isSpeechSupported, startSpeech, type SpeechController } from '../lib/speech'
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -59,7 +61,20 @@ export function Today({
   const [input, setInput] = useState('')
   const [quickOpen, setQuickOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [pendingImage, setPendingImage] = useState<string | null>(null)
+  const [imageBusy, setImageBusy] = useState(false)
+  const [listening, setListening] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const speechRef = useRef<SpeechController | null>(null)
+  const voiceBaseRef = useRef('')
+
+  // 离开页面时停掉语音识别，避免麦克风一直被占用。
+  useEffect(() => {
+    return () => {
+      speechRef.current?.stop()
+    }
+  }, [])
 
   useEffect(() => {
     const chat = loadChat()
@@ -137,14 +152,22 @@ export function Today({
     return parts.join('。')
   }
 
-  const send = (raw: string, scene?: SceneId) => {
+  const send = (raw: string, scene?: SceneId, attachImage = true) => {
     const text = raw.trim()
-    if (!text || typing) return
+    const image = attachImage ? pendingImage : null
+    if ((!text && !image) || typing) return
 
     setNotice(null)
+    if (listening) speechRef.current?.stop()
+    if (image) setPendingImage(null)
     setMessages((previous) => [
       ...previous,
-      { id: makeId(), role: 'user', text },
+      {
+        id: makeId(),
+        role: 'user',
+        text: text || '看看这张照片',
+        image: image ?? undefined,
+      },
     ])
 
     const merged = mergeLog(log, parseMessage(text))
@@ -164,7 +187,8 @@ export function Today({
       if (hasLLMConfig(config)) {
         aiText = await askLLM({
           history: messages,
-          userText: text,
+          userText: text || '帮我看看这张照片',
+          image,
           profile,
           log: merged,
           config,
@@ -194,13 +218,60 @@ export function Today({
   }
 
   const runScenario = (scenario: Scenario) => {
-    send(scenario.userText, scenario.id)
+    send(scenario.userText, scenario.id, false)
   }
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
     send(input)
     setInput('')
+  }
+
+  // 选照片后先在本地压到 768px，再随消息发给模型；原图不上传。
+  const handlePickImage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !file.type.startsWith('image/')) return
+    setNotice(null)
+    setImageBusy(true)
+    try {
+      setPendingImage(await compressImage(file, 768, 0.7))
+    } catch {
+      setNotice('照片读取失败，换一张试试')
+    } finally {
+      setImageBusy(false)
+    }
+  }
+
+  // 点麦克风开始/停止语音输入，识别到的文字实时填进输入框。
+  const toggleVoice = () => {
+    if (listening) {
+      speechRef.current?.stop()
+      return
+    }
+    if (!isSpeechSupported()) {
+      setNotice('当前浏览器不支持语音识别，换 Chrome / Edge，或直接打字')
+      return
+    }
+    setNotice(null)
+    voiceBaseRef.current = input.trim() ? `${input.trim()} ` : ''
+    const controller = startSpeech({
+      onText: (text) => {
+        setInput((voiceBaseRef.current + text).slice(0, 200))
+      },
+      onError: (message) => {
+        setNotice(message)
+        setListening(false)
+        speechRef.current = null
+      },
+      onEnd: () => {
+        setListening(false)
+        speechRef.current = null
+      },
+    })
+    if (!controller) return
+    speechRef.current = controller
+    setListening(true)
   }
 
   const connected = hasLLMConfig(config)
@@ -292,7 +363,12 @@ export function Today({
         {messages.map((message) =>
           message.role === 'user' ? (
             <div className="msg-row user" key={message.id}>
-              <div className="bubble user">{message.text}</div>
+              <div className="bubble user">
+                {message.image && (
+                  <img className="msg-img" src={message.image} alt="我发的照片" />
+                )}
+                {message.text && <p className="msg-text">{message.text}</p>}
+              </div>
               {userAvatar && <img className="avatar" src={userAvatar} alt="我" />}
             </div>
           ) : (
@@ -358,18 +434,92 @@ export function Today({
               </button>
             ))}
           </div>
+          {pendingImage && (
+            <div className="composer-attach">
+              <img src={pendingImage} alt="待发送照片" />
+              <span>照片会随这条消息发给小肤</span>
+              <button
+                type="button"
+                className="attach-remove"
+                onClick={() => setPendingImage(null)}
+                aria-label="移除照片"
+              >
+                ×
+              </button>
+            </div>
+          )}
           <form className="composer" onSubmit={handleSubmit}>
+            <button
+              type="button"
+              className="composer-icon"
+              onClick={() => fileRef.current?.click()}
+              disabled={typing || imageBusy}
+              aria-label="发送照片"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <circle cx="9" cy="10" r="1.6" />
+                <path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17" />
+              </svg>
+            </button>
             <input
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder="说说今天吃了什么、睡得怎么样…"
+              placeholder={listening ? '正在听你说…' : '说说今天吃了什么、睡得怎么样…'}
               maxLength={200}
               aria-label="输入今天的情况"
             />
-            <button type="submit" disabled={typing || !input.trim()} aria-label="发送">
+            <button
+              type="button"
+              className={`composer-icon${listening ? ' listening' : ''}`}
+              onClick={toggleVoice}
+              disabled={typing}
+              aria-label={listening ? '停止语音输入' : '语音输入'}
+            >
+              {listening ? (
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                  <rect x="7" y="7" width="10" height="10" rx="2" />
+                </svg>
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                </svg>
+              )}
+            </button>
+            <button
+              type="submit"
+              disabled={typing || (!input.trim() && !pendingImage)}
+              aria-label="发送"
+            >
               发送
             </button>
           </form>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={handlePickImage}
+          />
         </div>
       ) : (
         <div className="scenario-dock">

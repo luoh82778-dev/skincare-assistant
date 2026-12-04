@@ -1,4 +1,11 @@
-import type { LLMConfig, SkinDiagnosis, SkinMetrics, SkinProfile } from '../types'
+import type {
+  LLMConfig,
+  ShootingCondition,
+  ShootingLighting,
+  SkinDiagnosis,
+  SkinMetrics,
+  SkinProfile,
+} from '../types'
 import { SENSITIVITY_LABEL, SKIN_TYPE_LABEL } from './labels'
 
 // 模型只能从这个清单里选问题，避免它编造诊断维度。
@@ -81,9 +88,12 @@ ${catalog}
 2. 照片可能经过美颜或滤镜：不要因此硬找问题；如果皮肤看起来干净、平整、没有明显瑕疵，issues 就返回空数组。
 3. note 写清位置和表现，一句话客观描述，不要做医疗诊断，不要推荐药物或具体品牌。
 4. 每个确实能看到的问题都要列，不要漏掉明显的痘痘、泛红、痘印这类问题。
+5. 同时判断拍摄条件，写进 shooting：
+   - glasses：画面里是否戴着框架眼镜（含墨镜）；拿不准填 false。
+   - lighting：natural（窗边/户外等自然光）、indoor（室内白光灯）、warm（明显偏黄偏暖的灯光）、dim（光线偏暗）、strong（强光直射或明显过曝）、unknown（判断不了）。
 
 严格按下面的 JSON 返回，不要加解释、Markdown 代码块或多余文字：
-{"issues":[{"id":"acne","name":"长痘","severity":"轻","note":"右脸颊一颗小痘"}],"summary":"整体一句话总结","suggestion":"结合肤质给一条今日建议"}
+{"issues":[{"id":"acne","name":"长痘","severity":"轻","note":"右脸颊一颗小痘"}],"summary":"整体一句话总结","suggestion":"结合肤质给一条今日建议","shooting":{"glasses":false,"lighting":"natural"}}
 
 如果 issues 为空，summary 写「皮肤状态比较稳定」，suggestion 给保持清洁保湿防晒的建议。`
 }
@@ -158,7 +168,27 @@ export function parseDiagnosis(text: string): SkinDiagnosis | null {
 
   const summary = String(obj.summary ?? '').trim() || '已完成检测'
   const suggestion = String(obj.suggestion ?? '').trim() || '保持温和清洁、保湿和防晒。'
-  return { issues, summary, suggestion, detectedAt: new Date().toISOString() }
+  const shooting = parseShooting(obj.shooting)
+  return {
+    issues,
+    summary,
+    suggestion,
+    detectedAt: new Date().toISOString(),
+    ...(shooting ? { shooting } : {}),
+  }
+}
+
+const LIGHTINGS: ShootingLighting[] = ['natural', 'indoor', 'warm', 'dim', 'strong', 'unknown']
+
+// 模型偶尔会把 shooting 写错或省略，这里统一兜底成 unknown，不猜条件。
+function parseShooting(value: unknown): ShootingCondition | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const raw = value as Record<string, unknown>
+  const lightingRaw = String(raw.lighting ?? 'unknown')
+  const lighting = LIGHTINGS.includes(lightingRaw as ShootingLighting)
+    ? (lightingRaw as ShootingLighting)
+    : 'unknown'
+  return { glasses: raw.glasses === true, lighting }
 }
 
 export function mockDiagnosis(): SkinDiagnosis {

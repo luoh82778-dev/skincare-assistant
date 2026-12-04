@@ -209,9 +209,75 @@ export function loadChat(): Record<string, ChatMessage[]> {
   }
 }
 
+// 聊天照片的存储预算（按字符数估算）：localStorage 有配额上限，
+// 云端 /api/data/chat 单次请求也限制 2MB，所以照片按「从新到旧」保留，
+// 超出预算的旧照片只留文字，避免整个聊天同步静默失败。
+const CHAT_IMAGE_BUDGET = 1_200_000
+
+function stripChatImages(chat: Record<string, ChatMessage[]>): Record<string, ChatMessage[]> {
+  const textOnly: Record<string, ChatMessage[]> = {}
+  for (const [date, list] of Object.entries(chat)) {
+    textOnly[date] = list.map((message) =>
+      message.image
+        ? {
+            id: message.id,
+            role: message.role,
+            text: message.text || '［图片］',
+            evidence: message.evidence,
+          }
+        : message,
+    )
+  }
+  return textOnly
+}
+
+// 保留预算内的照片，超出的退化成文字占位。
+function withStoredImages(chat: Record<string, ChatMessage[]>): Record<string, ChatMessage[]> {
+  let budget = CHAT_IMAGE_BUDGET
+  const dates = Object.keys(chat).sort()
+  const result: Record<string, ChatMessage[]> = {}
+
+  // 从最新的一天、最新的一条往前数，新照片优先保留。
+  for (let d = dates.length - 1; d >= 0; d -= 1) {
+    const date = dates[d]
+    const list = chat[date]
+    const next: ChatMessage[] = new Array(list.length)
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const message = list[i]
+      if (message.image && message.image.length <= budget) {
+        budget -= message.image.length
+        next[i] = message
+      } else if (message.image) {
+        next[i] = {
+          id: message.id,
+          role: message.role,
+          text: message.text || '［图片］',
+          evidence: message.evidence,
+        }
+      } else {
+        next[i] = message
+      }
+    }
+    result[date] = next
+  }
+  return result
+}
+
 export function saveChat(chat: Record<string, ChatMessage[]>): void {
-  localStorage.setItem(scoped(CHAT_KEY), JSON.stringify(chat))
-  schedulePush('chat', chat)
+  const slim = withStoredImages(chat)
+  try {
+    localStorage.setItem(scoped(CHAT_KEY), JSON.stringify(slim))
+    schedulePush('chat', slim)
+  } catch {
+    // 配额真的不够时彻底放弃照片，至少保证文字记录不丢。
+    const textOnly = stripChatImages(slim)
+    try {
+      localStorage.setItem(scoped(CHAT_KEY), JSON.stringify(textOnly))
+      schedulePush('chat', textOnly)
+    } catch {
+      // 存储不可用时只保留内存态。
+    }
+  }
 }
 
 function readConfig(storage: Storage, key: string): LLMConfig | null {
