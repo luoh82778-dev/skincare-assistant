@@ -75,7 +75,7 @@ button:focus-visible {
   max-width: 480px;
   min-height: 100dvh;
   margin: 0 auto;
-  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  padding-bottom: calc(56px + env(safe-area-inset-bottom));
   background: var(--bg);
   box-shadow: 0 0 80px rgba(60, 55, 45, 0.1);
 }
@@ -408,7 +408,7 @@ input[type="range"] {
   justify-content: space-around;
   width: 100%;
   max-width: 480px;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  padding: 5px 12px calc(5px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: rgba(250, 248, 244, 0.92);
   backdrop-filter: blur(16px);
@@ -419,8 +419,8 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 4px 18px;
+  gap: 2px;
+  padding: 2px 18px;
   border: none;
   background: none;
   font-size: 11px;
@@ -433,7 +433,7 @@ input[type="range"] {
   align-items: center;
   justify-content: center;
   width: 54px;
-  height: 30px;
+  height: 26px;
   border-radius: 999px;
   transition: background 0.18s ease;
 }
@@ -946,7 +946,7 @@ input[type="range"] {
 .page.chat-page {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 76px - env(safe-area-inset-bottom));
+  height: calc(100dvh - 56px - env(safe-area-inset-bottom));
   padding: 0;
   overflow: hidden;
 }
@@ -979,7 +979,7 @@ input[type="range"] {
   flex-direction: column;
   gap: 14px;
   min-height: 0;
-  padding: 8px 20px 16px;
+  padding: 8px 20px 10px;
   overflow-y: auto;
 }
 
@@ -1326,14 +1326,15 @@ input[type="range"] {
 }
 
 .composer-dock {
-  padding: 6px 16px calc(10px + env(safe-area-inset-bottom));
+  /* chat-page 的高度已经扣掉了底部导航和安全区，这里不再重复留 safe-area。 */
+  padding: 4px 14px 6px;
   background: var(--bg);
 }
 
 .scenario-rail {
   display: flex;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   padding-bottom: 2px;
   overflow-x: auto;
   scrollbar-width: none;
