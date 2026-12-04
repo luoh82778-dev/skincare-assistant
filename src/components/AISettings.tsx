@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { LLMConfig } from '../types'
+import type { LLMConfig, STTConfig } from '../types'
 import { testLLM } from '../lib/llm'
 import { isLLMRemembered } from '../lib/storage'
 
@@ -23,6 +23,9 @@ export function AISettings({
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [sttBaseUrl, setSttBaseUrl] = useState('')
+  const [sttModel, setSttModel] = useState('')
+  const [sttKey, setSttKey] = useState('')
   const [remember, setRemember] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
@@ -33,6 +36,9 @@ export function AISettings({
     setBaseUrl(config?.baseUrl ?? 'https://ark.cn-beijing.volces.com/api/v3')
     setModel(config?.model ?? '')
     setApiKey('')
+    setSttBaseUrl(config?.stt?.baseUrl ?? '')
+    setSttModel(config?.stt?.model ?? '')
+    setSttKey('')
     setRemember(isLLMRemembered())
     setError(null)
     setTesting(false)
@@ -42,16 +48,38 @@ export function AISettings({
   if (!open) return null
 
   const effectiveKey = apiKey.trim() || config?.apiKey || ''
+  const effectiveSttKey = sttKey.trim() || config?.stt?.apiKey || ''
+
+  // 语音转写是可选配置：三项都空表示关闭，只有填了一部分才算填写不完整。
+  const buildSTT = (): STTConfig | undefined | null => {
+    const filled = [sttBaseUrl.trim(), sttModel.trim(), effectiveSttKey.trim()].filter(Boolean).length
+    if (filled === 0) return undefined
+    if (filled < 3) return null
+    return {
+      baseUrl: sttBaseUrl.trim(),
+      model: sttModel.trim(),
+      apiKey: effectiveSttKey.trim(),
+    }
+  }
 
   const buildConfig = (): LLMConfig | null => {
     if (!baseUrl.trim() || !model.trim() || !effectiveKey) return null
-    return { baseUrl: baseUrl.trim(), model: model.trim(), apiKey: effectiveKey }
+    const stt = buildSTT()
+    if (stt === null) return null
+    return {
+      baseUrl: baseUrl.trim(),
+      model: model.trim(),
+      apiKey: effectiveKey,
+      ...(stt ? { stt } : {}),
+    }
   }
+
+  const CONFIG_ERROR = '对话接口要填完整；语音转写可以全部留空，或者接口地址、模型、Key 三项都填'
 
   const handleTest = async () => {
     const next = buildConfig()
     if (!next) {
-      setError('接口地址、模型和 API Key 都要填写')
+      setError(CONFIG_ERROR)
       return
     }
     setError(null)
@@ -66,7 +94,7 @@ export function AISettings({
   const handleSave = () => {
     const next = buildConfig()
     if (!next) {
-      setError('接口地址、模型和 API Key 都要填写')
+      setError(CONFIG_ERROR)
       return
     }
     onSave(next, remember)
@@ -138,6 +166,45 @@ export function AISettings({
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
             placeholder={config ? '已保存，留空则不修改' : 'sk-...'}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+
+        <p className="sheet-desc">语音转写（可选）</p>
+        <p className="sheet-tip">
+          浏览器不支持语音识别，或对话模型是 DeepSeek 这类纯文本模型时，录音会发到这里转成文字。支持 OpenAI 兼容的 /audio/transcriptions，如 OpenAI whisper-1、硅基流动 FunAudioLLM/SenseVoiceSmall、Groq whisper-large-v3-turbo；三项都留空则只用浏览器自带识别。
+        </p>
+
+        <label className="field">
+          <span>转写接口地址</span>
+          <input
+            value={sttBaseUrl}
+            onChange={(event) => setSttBaseUrl(event.target.value)}
+            placeholder="https://api.openai.com/v1"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+
+        <label className="field">
+          <span>转写模型</span>
+          <input
+            value={sttModel}
+            onChange={(event) => setSttModel(event.target.value)}
+            placeholder="whisper-1"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+
+        <label className="field">
+          <span>转写 API Key</span>
+          <input
+            type="password"
+            value={sttKey}
+            onChange={(event) => setSttKey(event.target.value)}
+            placeholder={config?.stt ? '已保存，留空则不修改' : 'sk-...'}
             autoComplete="off"
             spellCheck={false}
           />

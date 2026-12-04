@@ -651,9 +651,9 @@ async function handleChat(req, res) {
         messages,
         // 温度调低，减少自由发挥和编造，措辞更稳、更像专业建议。
         temperature: 0.35,
-        max_tokens: 500,
+        max_tokens: 800,
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(30000),
     })
 
     if (!upstream.ok) {
@@ -677,8 +677,98 @@ async function handleChat(req, res) {
   }
 }
 
-const MOCK_DIAGNOSIS = JSON.stringify({
-  issues: [
+// ---------- 语音转写转发（OpenAI 兼容 /audio/transcriptions） ----------
+const STT_MOCK_TEXT = '今天睡得有点晚，早上起来脸上有点油。'
+
+function audioFileName(mime) {
+  if (mime.includes('mp4') || mime.includes('m4a')) return 'voice.mp4'
+  if (mime.includes('ogg')) return 'voice.ogg'
+  if (mime.includes('wav')) return 'voice.wav'
+  return 'voice.webm'
+}
+
+async function handleStt(req, res) {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { error: 'method_not_allowed' })
+    return
+  }
+
+  if (MOCK) {
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 500))
+    sendJson(res, 200, { text: STT_MOCK_TEXT, mock: true })
+    return
+  }
+
+  if (!(await requireAuth(req, res))) return
+
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req, 8 * 1024 * 1024))
+  } catch {
+    sendJson(res, 400, { error: 'bad_json' })
+    return
+  }
+
+  const audio = String(payload?.audio || '')
+  const match = /^data:(audio\/[a-z0-9.+-]+);base64,(.+)$/i.exec(audio)
+  if (!match) {
+    sendJson(res, 400, { error: 'invalid_audio' })
+    return
+  }
+  const mime = match[1]
+  const buffer = Buffer.from(match[2], 'base64')
+  if (buffer.length > 6 * 1024 * 1024) {
+    sendJson(res, 413, { error: 'audio_too_large' })
+    return
+  }
+
+  const requestConfig = payload?.config || {}
+  const baseUrl = String(requestConfig.baseUrl || '').replace(/\/+$/, '')
+  const apiKey = String(requestConfig.apiKey || '')
+  const model = String(requestConfig.model || '')
+
+  if (!baseUrl.startsWith('https://')) {
+    sendJson(res, 400, { error: 'invalid_base_url' })
+    return
+  }
+  if (!apiKey || !model) {
+    sendJson(res, 400, { error: 'missing_config' })
+    return
+  }
+
+  try {
+    const form = new FormData()
+    form.append('model', model)
+    form.append('file', new Blob([buffer], { type: mime }), audioFileName(mime))
+    const upstream = await fetch(`${baseUrl}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(30000),
+    })
+
+    if (!upstream.ok) {
+      await upstream.text()
+      console.error('[stt] upstream error', upstream.status)
+      sendJson(res, 502, { error: 'upstream_error' })
+      return
+    }
+
+    const data = await upstream.json()
+    const text = typeof data?.text === 'string' ? data.text.trim() : ''
+    if (!text) {
+      sendJson(res, 502, { error: 'empty_text' })
+      return
+    }
+
+    sendJson(res, 200, { text })
+  } catch (error) {
+    console.error('[stt] request failed', error)
+    sendJson(res, 502, { error: 'upstream_unreachable' })
+  }
+}
+
+const MOCK_DIAGNOSIS = JSON.stringify({  issues: [
     { id: 'dullness', name: '暗沉', severity: '中', note: 'T 区和下巴肤色不均，看起来没气色。' },
     { id: 'closed-comedone', name: '闭口', severity: '轻', note: '额头和鼻翼有少量小颗粒，摸起来不平滑。' },
     { id: 'oiliness', name: '出油', severity: '中', note: '鼻尖和额头泛油光，毛孔略明显。' },
@@ -865,6 +955,7 @@ const server = createServer((req, res) => {
   // LLM 转发（保持原前缀匹配）
   if (pathname.startsWith('/api/vision')) return void handleVision(req, res)
   if (pathname.startsWith('/api/chat')) return void handleChat(req, res)
+  if (pathname === '/api/stt') return void handleStt(req, res)
 
   if (pathname === '/api/health') {
     sendJson(res, 200, { ok: true, mock: MOCK, db: USE_PG ? 'postgres' : 'sqlite' })

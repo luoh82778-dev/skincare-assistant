@@ -59,6 +59,15 @@ export interface LLMConfig {
   baseUrl: string
   model: string
   apiKey: string
+  // 语音转写配置（OpenAI 兼容 /audio/transcriptions）。DeepSeek 这类纯文本模型没有转写能力，
+  // 浏览器不支持语音识别时用它把录音转成文字。
+  stt?: STTConfig
+}
+
+export interface STTConfig {
+  baseUrl: string
+  model: string
+  apiKey: string
 }
 
 export type SceneId = 'hotpot' | 'late-night' | 'workout' | 'redness'

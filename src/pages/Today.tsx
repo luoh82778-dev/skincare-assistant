@@ -25,6 +25,8 @@ import { scoreDiagnosis } from '../lib/trend'
 import { MOOD_OPTIONS, SKIN_TYPE_LABEL } from '../lib/labels'
 import { compressImage } from '../lib/vision'
 import { isSpeechSupported, startSpeech, type SpeechController } from '../lib/speech'
+import { startRecording, type RecordingSession } from '../lib/recorder'
+import { hasSTTConfig, sttErrorText, transcribeAudio } from '../lib/stt'
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -64,15 +66,18 @@ export function Today({
   const [pendingImage, setPendingImage] = useState<string | null>(null)
   const [imageBusy, setImageBusy] = useState(false)
   const [listening, setListening] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const speechRef = useRef<SpeechController | null>(null)
+  const recorderRef = useRef<RecordingSession | null>(null)
   const voiceBaseRef = useRef('')
 
-  // 离开页面时停掉语音识别，避免麦克风一直被占用。
+  // 离开页面时停掉语音识别 / 录音，避免麦克风一直被占用。
   useEffect(() => {
     return () => {
       speechRef.current?.stop()
+      recorderRef.current?.stop().catch(() => undefined)
     }
   }, [])
 
@@ -159,6 +164,12 @@ export function Today({
 
     setNotice(null)
     if (listening) speechRef.current?.stop()
+    if (recorderRef.current) {
+      const recorder = recorderRef.current
+      recorderRef.current = null
+      setListening(false)
+      recorder.stop().catch(() => undefined)
+    }
     if (image) setPendingImage(null)
     setMessages((previous) => [
       ...previous,
@@ -243,14 +254,72 @@ export function Today({
     }
   }
 
-  // 点麦克风开始/停止语音输入，识别到的文字实时填进输入框。
+  // 点麦克风开始/停止语音输入：
+  // 配了语音转写服务就录音上传（所有浏览器可用）；否则用浏览器自带识别（免 Key）。
   const toggleVoice = () => {
+    if (transcribing) return
+
     if (listening) {
-      speechRef.current?.stop()
+      if (speechRef.current) {
+        speechRef.current.stop()
+        return
+      }
+      const recorder = recorderRef.current
+      if (!recorder) return
+      recorderRef.current = null
+      setListening(false)
+      setTranscribing(true)
+      const stt = config?.stt
+      void (async () => {
+        try {
+          const audio = await recorder.stop()
+          if (!stt || !hasSTTConfig(stt)) {
+            setNotice('语音转写配置不完整，请到 AI 设置里检查')
+            return
+          }
+          const result = await transcribeAudio(audio, stt)
+          if (result.ok) {
+            setInput((voiceBaseRef.current + result.text).slice(0, 200))
+          } else {
+            setNotice(sttErrorText(result.error))
+          }
+        } catch {
+          setNotice('录音处理失败，请重试')
+        } finally {
+          setTranscribing(false)
+        }
+      })()
       return
     }
+
+    const stt = config?.stt
+    if (hasSTTConfig(stt)) {
+      setNotice(null)
+      voiceBaseRef.current = input.trim() ? `${input.trim()} ` : ''
+      void (async () => {
+        try {
+          recorderRef.current = await startRecording()
+          setListening(true)
+        } catch (error) {
+          const code = error instanceof Error ? error.message : ''
+          if (code === 'insecure') {
+            setNotice('录音需要 https 或 localhost 打开，当前地址不支持麦克风')
+          } else if (code === 'not-allowed') {
+            setNotice('没有麦克风权限，请在浏览器里允许后重试')
+          } else if (code === 'no-device') {
+            setNotice('没有找到可用的麦克风')
+          } else {
+            setNotice('录音启动失败，请重试')
+          }
+        }
+      })()
+      return
+    }
+
     if (!isSpeechSupported()) {
-      setNotice('当前浏览器不支持语音识别，换 Chrome / Edge，或直接打字')
+      setNotice(
+        '当前浏览器不支持语音识别。可在 AI 设置里填语音转写接口（如 OpenAI whisper-1 / 硅基流动），或在 Chrome、Edge 里用 localhost/HTTPS 打开',
+      )
       return
     }
     setNotice(null)
@@ -474,18 +543,26 @@ export function Today({
             <input
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder={listening ? '正在听你说…' : '说说今天吃了什么、睡得怎么样…'}
+              placeholder={
+                transcribing
+                  ? '正在转写…'
+                  : listening
+                    ? recorderRef.current
+                      ? '正在录音，点一下结束…'
+                      : '正在听你说…'
+                    : '说说今天吃了什么、睡得怎么样…'
+              }
               maxLength={200}
               aria-label="输入今天的情况"
             />
             <button
               type="button"
-              className={`composer-icon${listening ? ' listening' : ''}`}
+              className={`composer-icon${listening || transcribing ? ' listening' : ''}`}
               onClick={toggleVoice}
-              disabled={typing}
-              aria-label={listening ? '停止语音输入' : '语音输入'}
+              disabled={typing || transcribing}
+              aria-label={listening ? '停止语音输入' : transcribing ? '正在转写' : '语音输入'}
             >
-              {listening ? (
+              {listening || transcribing ? (
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
                   <rect x="7" y="7" width="10" height="10" rx="2" />
                 </svg>
